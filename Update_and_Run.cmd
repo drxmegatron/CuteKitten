@@ -16,12 +16,5 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-if not exist "art\manifest.json" goto missing
-if not exist "head_art\gaze.json" goto missing
-if not exist "coat_art.zip" goto missing
 call Start_Pet.cmd
 exit /b
-:missing
-echo Artwork missing. Run Import_Assets.cmd once, then Start_Pet.cmd.
-pause
-exit /b 1

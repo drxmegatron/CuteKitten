@@ -1,0 +1,222 @@
+{
+  "version": "7.3.1",
+  "archive_sha256": "80b572705e964d328afb073f0c76a5e1fc3112cf6666357aa49a51d038aa49e0",
+  "parts": [
+    {
+      "file": "artwork-000.part",
+      "size": 6000000,
+      "sha256": "ab5e512253e8b3cd6d42badea6204b6d2d2fdacde44ffd2f39299f0b29a256e6",
+      "git_sha": "9bc9a5774b1f2c997ddb1d9505cdfa0a018803be"
+    },
+    {
+      "file": "artwork-001.part",
+      "size": 6000000,
+      "sha256": "4a171765b32d4e6376aeecb35fe93c354c3becb4fd08f982af4c022fc89cf24a",
+      "git_sha": "342ea40bc68dbd2dfd853d15e9196df86aca7979"
+    },
+    {
+      "file": "artwork-002.part",
+      "size": 6000000,
+      "sha256": "24d984363a56e9babcb93a4b291392d3870dded05124b7f2896faeeb5698ef2c",
+      "git_sha": "fa121110454b774acfcf261c3cde345eb9a7f406"
+    },
+    {
+      "file": "artwork-003.part",
+      "size": 6000000,
+      "sha256": "c3787bce5893e566081e2fdd6accbd9d7022dac3f9486325173452c8569a2782",
+      "git_sha": "e75926ab3f64de99c24db0612a05a366ed528a12"
+    },
+    {
+      "file": "artwork-004.part",
+      "size": 6000000,
+      "sha256": "e6ef890efd3c2934489f5fd042caf34c1eb02b62db94243d3834fecd8e229b37",
+      "git_sha": "14e0d3628f41f0868bdb12eb3e314dc4e4655af2"
+    },
+    {
+      "file": "artwork-005.part",
+      "size": 6000000,
+      "sha256": "6b61c8823c874692ba14cea1a40d4d248fc4ba1739d9f2fe346273b3242878fb",
+      "git_sha": "441438b3bd4fb37d47c20aacfdb81c4c2eb93028"
+    },
+    {
+      "file": "artwork-006.part",
+      "size": 6000000,
+      "sha256": "0cd9394f75df9814971e3115337e6a1075efa319346dff9972843696c2c728d4",
+      "git_sha": "26f8af8ac597e4afbc72bb032ce2378cb263fed6"
+    },
+    {
+      "file": "artwork-007.part",
+      "size": 6000000,
+      "sha256": "3831c45c974e19584a83791895f7da47ca3486846d06532e1b844684a4be2dab",
+      "git_sha": "514ba9bc4b64e63d2b4d2a8fc6c5c5f69f23d062"
+    },
+    {
+      "file": "artwork-008.part",
+      "size": 6000000,
+      "sha256": "ac1e4d8cbbeff261d802e168f7dd4d3cc63f5408ff9693427ad7f7250313d7bf",
+      "git_sha": "455a65d6a75fb3ff6d8948a46ee8bf57bdc233b5"
+    },
+    {
+      "file": "artwork-009.part",
+      "size": 6000000,
+      "sha256": "d922c589863e3916343ba27e343374f14cbea0f537281f73b97f1c6be80b5e53",
+      "git_sha": "4334d05467de053ddcdef80b6fb496a7beab299e"
+    },
+    {
+      "file": "artwork-010.part",
+      "size": 6000000,
+      "sha256": "862aa5385b696268bd616a71c9974df504f24a7bac72fb759aeda39a580d40c9",
+      "git_sha": "aad6fac90f7e6b7f90c5de95a2c75141a877040c"
+    },
+    {
+      "file": "artwork-011.part",
+      "size": 6000000,
+      "sha256": "04d05318414a1e62cece9c6588bd5bd57352a9a440fc0ac9cadd57070be1fcd1",
+      "git_sha": "f4522d093ac08f785e6dc8d859dc75248d97b7f4"
+    },
+    {
+      "file": "artwork-012.part",
+      "size": 6000000,
+      "sha256": "c83fc984fee947a7dabcb983bab33b4f1b7beea50404ed260a83f341528cf680",
+      "git_sha": "9688c67f3bb2eab8b1ec6ac1c339d49d199e869f"
+    },
+    {
+      "file": "artwork-013.part",
+      "size": 6000000,
+      "sha256": "a084eecd7941ce0161131b6169e3f2b71885726073098c51f753cf60125fd8d0",
+      "git_sha": "03f6145879f25cdecb00c937531e5d8a9a5b4b50"
+    },
+    {
+      "file": "artwork-014.part",
+      "size": 6000000,
+      "sha256": "7bd20be4c5715d575db37a2b13f0e709d7dc15631bb5b40be5fd5a8d7869c0cd",
+      "git_sha": "4fbdf8a61229f903bcee4aae420269041f784111"
+    },
+    {
+      "file": "artwork-015.part",
+      "size": 6000000,
+      "sha256": "6f3993c1050ee80f4149d28ae4cd2a7b30183048ecd4950b3f424129691761ad",
+      "git_sha": "9d9ccd5b7269bd9aabb5ac8ff07530848c8fd6dc"
+    },
+    {
+      "file": "artwork-016.part",
+      "size": 6000000,
+      "sha256": "b330ed877266717c28555d3fa25752e885c15594296eeb7a83739077dc932020",
+      "git_sha": "145162d54ab4b7e97b01fa2f76f385dc2a86cca0"
+    },
+    {
+      "file": "artwork-017.part",
+      "size": 6000000,
+      "sha256": "28e27242ed3100795e8f465b3543e6dbddbe2206be78b33b64f5c7f917eb5c8b",
+      "git_sha": "8fab0349538b1b09a04094d53e057bcc86d9c07c"
+    },
+    {
+      "file": "artwork-018.part",
+      "size": 6000000,
+      "sha256": "5d4d294b20beafed6cfa0fdf702e884b27d2c16f32c742c66ccfd03b9227b657",
+      "git_sha": "15af988394a34fdeff144ecea2390e5e74f71945"
+    },
+    {
+      "file": "artwork-019.part",
+      "size": 6000000,
+      "sha256": "fe381d37749ea3966f8b78ef3c9dd9376f0dc8aaacdc36bb739a3655b1072795",
+      "git_sha": "10afb3687d4eebeca30b4841c3eacae922a60e75"
+    },
+    {
+      "file": "artwork-020.part",
+      "size": 6000000,
+      "sha256": "cf82843230b3e37f9c5a011def9204837a325624bf3bf2167ea5aa0a2214a0c5",
+      "git_sha": "bc4f8aaa96ab7f0a550db2ce5b6b7cc3ac52a223"
+    },
+    {
+      "file": "artwork-021.part",
+      "size": 6000000,
+      "sha256": "9186106b6fbba811378d200bcaefbfefbcb3d9adfda36af197d6ce9af1ff3677",
+      "git_sha": "97accf2148d689d2331c600d182b112d1caf5358"
+    },
+    {
+      "file": "artwork-022.part",
+      "size": 6000000,
+      "sha256": "58819aef1acc83b48485cb8ea1bc439b4d751dd0beee14a58d1329c3d14a9236",
+      "git_sha": "0d81d51edc489c464f7ec64213fd20b667e9f7c8"
+    },
+    {
+      "file": "artwork-023.part",
+      "size": 6000000,
+      "sha256": "fe8068aea4499d6b1c9913a0d9d47285dfea49a936bb4ffd69c09c7c1e734459",
+      "git_sha": "57351f216ded58372e5340161de65ab62939a061"
+    },
+    {
+      "file": "artwork-024.part",
+      "size": 6000000,
+      "sha256": "184c407d817003646e0a11cea8d1179040ca9b55b9bd43b923b4e709ba46f767",
+      "git_sha": "7a0e9a2fae5aef90727ffc06c843374e0aeba7d8"
+    },
+    {
+      "file": "artwork-025.part",
+      "size": 6000000,
+      "sha256": "83a51c64ab3d82b7d3d01916f07f5087781bbc2904849b4250cfb542b1481d4b",
+      "git_sha": "dfe47da80dee6a8414d836f19acd9a17b8f0ce4c"
+    },
+    {
+      "file": "artwork-026.part",
+      "size": 6000000,
+      "sha256": "3d4edf68af66e395b53da39a8d8bdf96b8af123efd04f9be416c60c2de45fb36",
+      "git_sha": "c11882aaad448c5f14e426ce1bec4d5c919bb69e"
+    },
+    {
+      "file": "artwork-027.part",
+      "size": 6000000,
+      "sha256": "43e707f02742825f07477ff6212de61054abca89584040e36e0a29a9e30cab26",
+      "git_sha": "0ec2916ab2038fb8ac30909f2b1fc44e837ae8b2"
+    },
+    {
+      "file": "artwork-028.part",
+      "size": 6000000,
+      "sha256": "0deb621a99a471307f269b1168edc9385b5257fe449c666f944a6c1df2e6c002",
+      "git_sha": "30f903b76852ce3a97937a103602f1ec259b05ed"
+    },
+    {
+      "file": "artwork-029.part",
+      "size": 6000000,
+      "sha256": "61a5241439c80fdb0502c05dc6da3b0a9ea86c0e00bdc02ad918c5fb40a34130",
+      "git_sha": "4dde5a6494b0520b0074e71221e5b19b90554312"
+    },
+    {
+      "file": "artwork-030.part",
+      "size": 6000000,
+      "sha256": "5ab9142037fce8ff235c8dbf4479c42e5534dfd0a78dc9a64d8351ea35944607",
+      "git_sha": "4e1876eb2d4ab210de0ac10236e53c57d482e430"
+    },
+    {
+      "file": "artwork-031.part",
+      "size": 6000000,
+      "sha256": "52c649894ef4fb77ade276b43a9b051ceb99ff1693b730fd3d8b7767a0668225",
+      "git_sha": "7bea525ccbdc90edd929379a87439c87ef9a0716"
+    },
+    {
+      "file": "artwork-032.part",
+      "size": 6000000,
+      "sha256": "9f0efd78a493b4b508d5a03ffc3da299ae0075c8e9eea053d71d235d8ec21e68",
+      "git_sha": "557b1ce73899e22083244ff25d56c99dc426ba2b"
+    },
+    {
+      "file": "artwork-033.part",
+      "size": 6000000,
+      "sha256": "0e5514fe28cdbb4f368cfc14de8eb77b08abb22210a0c97a2b9b605bdce0f46a",
+      "git_sha": "5744105639c6071abc27dfef7c0ab23c28a7972f"
+    },
+    {
+      "file": "artwork-034.part",
+      "size": 6000000,
+      "sha256": "b2ec371bbc0896044d9f7c090ed78f5aa0dd04272d56ad0b2baeac58007e4fb8",
+      "git_sha": "f311d9c4805f82fe9e30d46b46871d3ea4c7b930"
+    },
+    {
+      "file": "artwork-035.part",
+      "size": 1682809,
+      "sha256": "a427ca3efe122c463b3b1629be935a262561bc3f7109e5cb801effe61a3b49d9",
+      "git_sha": "f6d38bd6862427bfb2aa67d7d485d3c4dab85d7c"
+    }
+  ]
+}

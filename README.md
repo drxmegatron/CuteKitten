@@ -16,31 +16,26 @@ mode, local memory and optional local AI. Includes the v7.3.1 top-edge fix.
    cd CuteKitten
    ```
 
-3. Double-click `Import_Assets.cmd` and enter the path to the **existing extracted
-   SilverKitten v7.3 or v7.3.1 folder**, containing `art`, `head_art` and
-   `coat_art.zip`. The script checks all three against the approved asset
-   fingerprints, copies once, and refuses to overwrite mismatching files.
-   If you no longer have that folder, extract the original full v7.3 Colour
-   Windows ZIP first. The small top-edge patch alone does not contain art.
-4. Close any old kitten and run `Start_Pet.cmd`.
+3. Close any old kitten and double-click `Start_Pet.cmd`. The bundled artwork
+   is automatically extracted and verified on the first run; no manual
+   import or upload is required. Allow about 650 MB free disk space during
+   first-time installation (the compressed parts remain in Git).
+4. If you already cloned the previous source-only repository, simply double-click
+   `Update_and_Run.cmd` to download all artwork once and automatically start.
 
 ## Future updates
 
-Open `%USERPROFILE%\CuteKitten\Update_and_Run.cmd` after closing the pet.
-It runs `git pull --ff-only` then launches the pet. Use `Start_Pet.cmd` to
-run offline without updating. Never delete the artwork when updating.
+Open `Update_and_Run.cmd` after closing the pet. It runs
+`git pull --ff-only` then launches the pet. Use `Start_Pet.cmd` to run
+offline without updating. Your local saved memory is not in Git.
 
-The repository currently tracks the application source, tests, documentation and
-asset fingerprints. The 20,916 existing art files and coat archive are imported
-locally once, not transferred through the source repository. Updates that add
-new artwork may need a separate asset transfer until the artwork is committed.
-If you want Git to host the full runtime artwork as well, run the optional
-`Publish_Artwork.cmd` once after import. It verifies the files and asks for
-confirmation before adding and pushing the artwork to the public repository.
-Git may require sign-in and a configured commit author; the upload is about 213 MB.
-After that, fresh clones include the runtime artwork automatically.
-Optional binary development references (tools/kitten.png and tools/vuena_cat.glb)
-are also not bundled; the original package contains them.
+All approved animation frames, coat colours and binary development references
+are included in the tracked `assets/` archive parts. The launcher checks each
+part and the unpacked artwork against the original hashes before installing.
+The extracted `art/`, `head_art/`, `coat_art.zip` and development binary
+references are ignored by Git to avoid duplicate copies. New source-only
+updates do not download existing archive parts again.
+The old optional Import_Assets.cmd is still available for existing installations.
 
 ## Controls and compatibility
 
