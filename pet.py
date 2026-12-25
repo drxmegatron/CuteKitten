@@ -1166,7 +1166,7 @@ class Pet:
             if self.dragged:self.release(None)
             else:self.drag=None;self.dragged=False
         cursor=None
-        if self.motion.chase_end:
+        if self.motion.chase_end or (d.get('tracking',True) and not d.get('quiet',False) and self.motion.clip in ('idle','sit')):
             px,py=self.root.winfo_pointerxy()
             cursor=(px-self.x-W/2,0 if self.world and self.world.support else py-self.y-H+90)
         air=self.physics_tick(now,d)
