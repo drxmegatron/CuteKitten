@@ -68,6 +68,7 @@ class Motion:
         self.cursor_sample_at = now
         self.activity_bout = 'relaxed'
         self.bout_until = now + 30
+        self.habit_sample_at = now + 30
         self.investigate_due = now + 60
         self.investigating = False
 
@@ -232,6 +233,26 @@ class Motion:
                 and self.curiosity >= .8 and now >= self.investigate_due
                 and now-self.cursor_interest_at <= 3 and 65 < math.hypot(*cursor) < 260)
 
+    def learn_habits(self, now, d, hour, room):
+        if now < self.habit_sample_at:
+            return
+        self.habit_sample_at = now + 30
+        zones=d.get('rest_zones')
+        hours=d.get('active_hours')
+        if zones is not None and self.clip in ('sit','sleep') and sum(room)>0:
+            zone=min(2,max(0,int(3*room[0]/sum(room))))
+            zones[zone]=min(1000,zones[zone]+1)
+        if hours is not None and self.clip in (*TRAVEL,'play'):
+            hours[hour]=min(1000,hours[hour]+1)
+
+    def preferred_direction(self, d, room):
+        zones=d.get('rest_zones',[0,0,0])
+        if max(zones)<3 or sum(room)<=0 or self.rng.random()>.55:
+            return self.rng.choice([-1,1])
+        target=(zones.index(max(zones))+.5)/3
+        position=room[0]/sum(room)
+        return (1 if target>position else -1) if abs(target-position)>.12 else self.rng.choice([-1,1])
+
     def choice(self, now, d, hour):
         night = hour >= 22 or hour < 6
         if now >= self.not_before and (d["energy"] < 35 or now >= self.nap_due or
@@ -269,6 +290,9 @@ class Motion:
                 mood*=.65 if d["fullness"]<35 else 1.12 if d["affection"]>=65 else 1.
             if a in ("sit","groom","yawn") and d["energy"]<55:mood*=1.25
             if night and a in TRAVEL:mood*=.75
+            hours=d.get('active_hours',[])
+            if a in (*TRAVEL,'play') and hours and max(hours)>=3:
+                mood*=.85+.35*hours[hour]/max(hours)
             if a in ('play','run','jump'):
                 mood *= (.55 + self.curiosity) * self.temperament
                 mood *= 1.8 if self.activity_bout == 'playful' else .65 if self.activity_bout == 'relaxed' else 1.
@@ -293,6 +317,8 @@ class Motion:
 
     def advance(self, now, d, hour, room, blocked=False, cursor=None, study=False):
         self.account(now,d)
+        if not blocked and not study and not d.get('quiet',False):
+            self.learn_habits(now,d,hour,room)
         temperament = d.get('temperament', 0)
         if isinstance(temperament, int) and 80 <= temperament <= 120:
             self.temperament = temperament / 100
@@ -395,7 +421,7 @@ class Motion:
                     self.decide=now+5
                 else:
                     if act in TRAVEL:
-                        self.direction=self.rng.choice([-1,1])
+                        self.direction=self.preferred_direction(d,room) if act=='walk' else self.rng.choice([-1,1])
                         if room[int(self.direction>0)]<278:
                             self.direction=1 if room[1]>room[0] else -1
                     if act=="sit" and d.get("head_tracking",False) and d.get("tracking",True):
