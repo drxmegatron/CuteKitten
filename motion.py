@@ -61,6 +61,13 @@ class Motion:
         self.reverse_start = 0
         self.hunger_notice = now
         self.posture=Posture()
+        self.temperament = self.rng.uniform(.8, 1.2)
+        self.curiosity = .5
+        self.last_cursor = None
+        self.cursor_interest_at = now
+        self.cursor_sample_at = now
+        self.activity_bout = 'relaxed'
+        self.bout_until = now + 30
 
     @property
     def sleeping(self):
@@ -196,15 +203,39 @@ class Motion:
             self.sequence=tail[:2]
             self.story_due=now+self.rng.uniform(70,110)
 
+    def observe(self, now, cursor):
+        # Sample relative cursor motion only while stationary; no screen capture.
+        if now-self.cursor_sample_at < .25:
+            return
+        elapsed = min(2., now-self.cursor_sample_at)
+        self.cursor_sample_at = now
+        if cursor is None or self.clip not in ('idle', 'sit'):
+            self.last_cursor = None
+            self.curiosity = max(.1, self.curiosity-elapsed*.025)
+            return
+        distance = math.hypot(*cursor)
+        moving = self.last_cursor is not None and math.hypot(cursor[0]-self.last_cursor[0], cursor[1]-self.last_cursor[1]) > 12
+        self.last_cursor = cursor
+        if moving and 35 < distance < 350:
+            self.curiosity = min(1., self.curiosity+elapsed*.18)
+            self.cursor_interest_at = now
+        else:
+            self.curiosity = max(.1, self.curiosity-elapsed*.035)
+
     def choice(self, now, d, hour):
         night = hour >= 22 or hour < 6
         if now >= self.not_before and (d["energy"] < 35 or now >= self.nap_due or
                 (night and d["energy"] < 58 and now-self.last_nap > 90)):
             return "sleep"
+        if now >= self.bout_until:
+            self.activity_bout = self.rng.choices(['relaxed','exploring','playful'], weights=[2.5, self.temperament, self.temperament*(.5+self.curiosity)])[0]
+            self.bout_until = now + self.rng.uniform(35,95)
         if now >= self.sit_due:
             return "sit"
         eligible = ["stretch","play","sit","groom","yawn"]
-        if d["roam"]:
+        if d["energy"] < 35:
+            eligible = ['sit','groom','yawn']
+        if d["roam"] and d["energy"] >= 35:
             eligible.append("walk")
             if d["energy"] >= 38:
                 eligible.extend(("run","jump"))
@@ -228,6 +259,11 @@ class Motion:
                 mood*=.65 if d["fullness"]<35 else 1.12 if d["affection"]>=65 else 1.
             if a in ("sit","groom","yawn") and d["energy"]<55:mood*=1.25
             if night and a in TRAVEL:mood*=.75
+            if a in ('play','run','jump'):
+                mood *= (.55 + self.curiosity) * self.temperament
+                mood *= 1.8 if self.activity_bout == 'playful' else .65 if self.activity_bout == 'relaxed' else 1.
+            if a == 'walk' and self.activity_bout == 'exploring':mood *= 1.8
+            if a in ('sit','groom','yawn') and self.activity_bout == 'relaxed':mood *= 1.6
             return max(.2,min(6,(age/hi)**2*2))*balance*mood
         overdue=[a for a in ready if now-self.recent.get(a,self.created)>CADENCE[a][1]]
         if overdue:
@@ -251,6 +287,7 @@ class Motion:
         self.last = now
         dx = dy = 0.
         self.notice = None
+        self.observe(now, None if blocked or study or d['quiet'] else cursor)
         if blocked:
             self.stop_walking(now)
             self.sequence.clear()
@@ -321,6 +358,8 @@ class Motion:
                     act="walk"
                 elif self.sequence:
                     act=self.sequence.pop(0)
+                    if not self.user_plan and ((act in TRAVEL and not d['roam']) or (act in (*TRAVEL,'play') and d['energy']<35)):
+                        act='idle'
                 elif self.user_plan:
                     self.user_plan=False
                     act="idle"
