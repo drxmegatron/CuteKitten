@@ -36,8 +36,8 @@ function foot(u,k){
 }
 // The back flows into the inner tail edge. A delayed wave travels to the tip.
 // The underside rejoins the thigh at (-99,hy+4), without any closing stroke.
-function plume(a,hy,low){
- const sw=11*sin(a-.38)+4*sin(3*a-.72), tip=15*sin(a-1.04)+7*sin(3*a-1.55), lift=7*cos(2*a-.65);
+function plume(a,hy,low,rig){
+ const sw=11*sin(a-.38)+4*sin(3*a-.72)+(rig?.tailBase||0), tip=15*sin(a-1.04)+7*sin(3*a-1.55)+(rig?.tailTip||0), lift=7*cos(2*a-.65)+(rig?.tailLift||0);
  
  const L=(x,y,w=0)=>{
  let h=low*ease((-x-94-y*.77)/42);
@@ -78,10 +78,11 @@ function hind(l,n){
  let {ax,ay,fx,fy,roll,far}=l;
  const swing=clamp((-9-(far?5:0)-fy)/16);
  const angle=.33+.17*swing+.004*(fx-ax);
- const hx=mix(fx-31*sin(angle),-76+(far?9:0),n), yy=mix(fy-31*cos(angle),-14-(far?5:0),n);
+ const joint=l.joint;
+ const hx=mix(fx-31*sin(angle),-76+(far?9:0),n)+(joint?.wristX||0), yy=mix(fy-31*cos(angle),-14-(far?5:0),n)+(joint?.wristY||0);
  const dx=hx-ax,dy=yy-(ay+3),dist=Math.hypot(dx,dy);
  const arc=Math.sqrt(max(0,48*48-dist*dist*.25));
- const kx=mix(ax+.5*dx+arc*dy/dist,-23,n),ky=mix(ay+3+.5*dy-arc*dx/dist,-37,n);
+ const kx=mix(ax+.5*dx+arc*dy/Math.max(dist,1e-6),-23,n)+(joint?.kneeX||0),ky=mix(ay+3+.5*dy-arc*dx/Math.max(dist,1e-6),-37,n)+(joint?.kneeY||0);
  const root=far?ax-37:-99;
  
  const co=cos(roll),sn=sin(roll),P=(x,y)=>[fx+x*co-y*sn,fy+x*sn+y*co];
@@ -283,12 +284,13 @@ function cat(sheet,m){
  let h=-56,hy=m.hip, s=58,sy=m.sy;
  let back=hy-37,withers=sy-45;
 
- const tail=plume(a,hy,m.tailDown);
+ const tail=plume(a,hy,m.tailDown,m.rigBody);
+ const spine=m.rigBody?.spine||0;
  const torso='M-54 '+back+tail.boundary
  +' C-90 '+(hy+27)+' -76 '+(hy+43+6*nap)+' -38 '+(hy+45+nap+1.5*nap*m.breath)
- +' C10 '+(hy+46+1*nap+15*reach+1.8*nap*m.breath)+' 18 '+(sy+47-25*down+11*nap+2.15*nap*m.breath)+' 67 '+(sy+36-17*down+6*nap)
+ +' C10 '+(hy+46+1*nap+15*reach+1.8*nap*m.breath+spine*.45)+' 18 '+(sy+47-25*down+11*nap+2.15*nap*m.breath+spine*.45)+' 67 '+(sy+36-17*down+6*nap)
  +' C113 '+(sy+29-5*down)+' 113 '+(sy-69)+' 56 '+(withers-11)
- +' C16 '+(withers+10-15*reach)+' -20 '+back+' -54 '+back+'Z';
+ +' C16 '+(withers+10-15*reach+spine)+' -20 '+(back+spine)+' -54 '+back+'Z';
  let coat=lin(0,back,0,-6,'#d4e0f3','#c2d1e9','#aebfdc','#91a7ce');
  let paths=[];
  for(let k of [0,4,8,12]){
@@ -302,7 +304,7 @@ function cat(sheet,m){
 
  
  if(rear){
-  let l=hind({ax,ay,fx,fy,far,rear,roll},nap);
+  let l=hind({ax,ay,fx,fy,far,rear,roll,joint:m.rigLegs?.[k]},nap);
   
   paths.push(l);continue
  }
@@ -313,6 +315,8 @@ function cat(sheet,m){
  if(m.elbows&&m.elbows[k]){
   const [X,Y,U,V]=m.elbows[k];ex=X;ey=Y;wx=U;wy=V;
  }
+ const joint=m.rigLegs?.[k];
+ if(joint){ex+=joint.kneeX||0;ey+=joint.kneeY||0;wx+=joint.wristX||0;wy+=joint.wristY||0;}
 
  let d=
  `M${ax-22} ${ay-22}
@@ -714,4 +718,4 @@ function sprite(ctx,sheet,name,t,len,x,y,z,gaze=null){
  draw(ctx,sheet,m,x,y+Y*z,z);
  group(x,y,0,z,z);effects(name,t,len,m);end();return travel===undefined?m.dist*118.2*z:travel*z;
 }
-module.exports={sprite,clipPose};
+module.exports={sprite,clipPose,draw,pawAt};

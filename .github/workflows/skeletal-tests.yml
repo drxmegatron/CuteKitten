@@ -1,0 +1,21 @@
+name: Experimental skeletal rig tests
+on:
+  push:
+    branches: [skeletal-lab]
+  pull_request:
+    paths:
+      - 'tools/full.js'
+      - 'tools/skeletal_rig.cjs'
+      - 'tools/rig_curves.json'
+      - 'tools/test_skeletal_rig.cjs'
+      - '.github/workflows/skeletal-tests.yml'
+  workflow_dispatch:
+jobs:
+  rig:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tools/test_skeletal_rig.cjs
