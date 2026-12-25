@@ -68,6 +68,8 @@ class Motion:
         self.cursor_sample_at = now
         self.activity_bout = 'relaxed'
         self.bout_until = now + 30
+        self.investigate_due = now + 60
+        self.investigating = False
 
     @property
     def sleeping(self):
@@ -94,6 +96,7 @@ class Motion:
 
     def stop_walking(self, now):
         self.chase_end = 0
+        self.investigating = False
         self.chase_vx=self.chase_vy=0.
         self.manual = False
         if self.clip in TRAVEL:
@@ -120,6 +123,7 @@ class Motion:
             return True
         self.first = False
         self.chase_end = 0
+        self.investigating = False
         old_auto = self.auto
         if not auto:
             self.sequence.clear()
@@ -222,6 +226,12 @@ class Motion:
         else:
             self.curiosity = max(.1, self.curiosity-elapsed*.035)
 
+    def wants_investigation(self, now, d, cursor):
+        return (cursor is not None and d.get('roam', True) and d.get('tracking', True)
+                and d['energy'] >= 60 and d['fullness'] >= 35
+                and self.curiosity >= .8 and now >= self.investigate_due
+                and now-self.cursor_interest_at <= 3 and 65 < math.hypot(*cursor) < 260)
+
     def choice(self, now, d, hour):
         night = hour >= 22 or hour < 6
         if now >= self.not_before and (d["energy"] < 35 or now >= self.nap_due or
@@ -283,6 +293,9 @@ class Motion:
 
     def advance(self, now, d, hour, room, blocked=False, cursor=None, study=False):
         self.account(now,d)
+        temperament = d.get('temperament', 0)
+        if isinstance(temperament, int) and 80 <= temperament <= 120:
+            self.temperament = temperament / 100
         dt = max(0, min(.08, now-self.last))
         self.last = now
         dx = dy = 0.
@@ -299,6 +312,8 @@ class Motion:
             self.request("wake", now, auto=True)
             if auto_wake and not blocked:
                 self.sequence=["yawn","stretch","groom"]
+        if self.investigating and (cursor is None or study or d['quiet'] or not d['roam'] or not d.get('tracking', True) or d['energy'] < 45 or (cursor is not None and math.hypot(*cursor) <= 55)):
+            self.stop_walking(now)
         if self.chase_end and now >= self.chase_end:
             self.stop_walking(now)
         if self.clip in TRAVEL and not (d["roam"] or self.chase_end or self.manual):
@@ -340,7 +355,7 @@ class Motion:
                     self.enter("walk",now)
                 if abs(cx)>8:
                     self.direction=1 if cx>0 else -1
-                speed=min(108.,math.sqrt(2*300*max(0,distance-42)))
+                speed=min(65. if self.investigating else 108.,math.sqrt(2*300*max(0,distance-42)))
                 self.chase_vx=approach_velocity(self.chase_vx,cx/distance*speed,dt)
                 self.chase_vy=approach_velocity(self.chase_vy,cy/distance*speed,dt)
                 dx,dy=self.chase_vx*dt,self.chase_vy*dt
@@ -363,6 +378,13 @@ class Motion:
                 elif self.user_plan:
                     self.user_plan=False
                     act="idle"
+                elif self.wants_investigation(now,d,cursor):
+                    self.request('chase',now,auto=True)
+                    self.manual = False
+                    self.investigating = True
+                    self.chase_end = now + 2.5
+                    self.investigate_due = now + self.rng.uniform(90,150)
+                    act='idle'
                 else:
                     act=self.choice(now,d,hour)
                 self.first=False
