@@ -71,5 +71,36 @@ class LifelikeBehaviorTests(unittest.TestCase):
             self.assertEqual(loaded.data['rest_zones'],[0,0,8])
             self.assertEqual(loaded.data['active_hours'][12],4)
 
+    def test_emotional_fatigue_and_recovery(self):
+        m=Motion(0,random.Random(1))
+        d=dict(energy=25,affection=70)
+        m.update_emotion(0,d)
+        self.assertEqual(m.emotion,'sleepy')
+        self.assertLess(m.emotional_weight('run'),1)
+        d['energy']=80
+        m.update_emotion(9,d)
+        self.assertEqual(m.emotion,'affectionate')
+
+    def test_startle_is_temporary(self):
+        m=Motion(0,random.Random(1))
+        d=dict(energy=80,affection=50)
+        m.observe(1,(180,0))
+        m.observe(2,(50,0))
+        m.update_emotion(2,d)
+        self.assertEqual(m.emotion,'startled')
+        m.update_emotion(7,d)
+        self.assertNotEqual(m.emotion,'startled')
+
+    def test_boredom_and_curiosity_weights(self):
+        m=Motion(0,random.Random(1))
+        d=dict(energy=80,affection=50)
+        m.curiosity=.2
+        m.update_emotion(200,d)
+        self.assertEqual(m.emotion,'bored')
+        self.assertGreater(m.emotional_weight('walk'),1)
+        m.curiosity=.9
+        m.update_emotion(210,d)
+        self.assertEqual(m.emotion,'curious')
+
 if __name__ == '__main__':
     unittest.main()
