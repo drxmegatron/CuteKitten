@@ -44,5 +44,32 @@ class LifelikeBehaviorTests(unittest.TestCase):
         m.investigate_due = 200
         self.assertFalse(m.wants_investigation(100, d, (120, 0)))
 
+    def test_rest_zone_learning_and_sampling(self):
+        m = Motion(0, random.Random(1))
+        d = dict(rest_zones=[0,0,0], active_hours=[0]*24)
+        m.clip = 'sit'
+        m.learn_habits(30,d,12,(900,100))
+        m.learn_habits(31,d,12,(900,100))
+        self.assertEqual(d['rest_zones'], [0,0,1])
+        m.clip = 'walk'
+        m.learn_habits(60,d,12,(900,100))
+        self.assertEqual(d['active_hours'][12],1)
+
+    def test_familiar_direction_bias(self):
+        m = Motion(0, random.Random(1))
+        d = dict(rest_zones=[0,0,10])
+        self.assertGreater(sum(m.preferred_direction(d,(100,900))==1 for _ in range(200)),130)
+
+    def test_habits_survive_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'memory.json'
+            state = PetState(path)
+            state.data['rest_zones'][2]=8
+            state.data['active_hours'][12]=4
+            state.save()
+            loaded=PetState(path)
+            self.assertEqual(loaded.data['rest_zones'],[0,0,8])
+            self.assertEqual(loaded.data['active_hours'][12],4)
+
 if __name__ == '__main__':
     unittest.main()
