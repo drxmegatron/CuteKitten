@@ -11,7 +11,7 @@ DATA = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share") / "Mi
 DEFAULT = dict(name="Ginger", owner="friend", energy=85, fullness=80,
                affection=40, pets=0, meals=0, focus_sessions=0, notes=[],
                ai=False, quiet=False, roam=True, topmost=True, tracking=True,
-               ai_model=MODEL, focus_minutes=0, study_length=25, break_length=5, head_tracking=True, desktop_awareness=False, desktop_explore=True, toy_auto=True, smooth_motion=True, gentle_throw=False, toy_hits=0, coat="silver", temperament=0)
+               ai_model=MODEL, focus_minutes=0, study_length=25, break_length=5, head_tracking=True, desktop_awareness=False, desktop_explore=True, toy_auto=True, smooth_motion=True, gentle_throw=False, toy_hits=0, coat="silver", temperament=0, rest_zones=[0,0,0], active_hours=[0]*24)
 
 def clamp(n):
     return max(0, min(100, n))
@@ -19,7 +19,7 @@ def clamp(n):
 class PetState:
     def __init__(self, path=None):
         self.path = Path(path or DATA / "memory.json")
-        self.data = dict(DEFAULT, notes=[])
+        self.data = dict(DEFAULT, notes=[], rest_zones=[0,0,0], active_hours=[0]*24)
         self.load()
         if not 80 <= self.data["temperament"] <= 120:
             self.data["temperament"] = random.SystemRandom().randint(80, 120)
@@ -43,6 +43,9 @@ class PetState:
             self.data["study_length"]=max(1,min(90,self.data["study_length"]))
             self.data["break_length"]=max(1,min(30,self.data["break_length"]))
             if not 80 <= self.data["temperament"] <= 120:self.data["temperament"]=0
+            for key, size in (("rest_zones",3),("active_hours",24)):
+                values=self.data[key]
+                self.data[key]=[min(1000,max(0,x)) for x in values] if len(values)==size and all(type(x) is int for x in values) else [0]*size
             if self.data["coat"] not in ("silver","purple","pink","blue"):self.data["coat"]="silver"
             if not valid_model(self.data["ai_model"]):self.data["ai_model"]=MODEL
             self.data["notes"] = [s[:240] for s in self.data["notes"]
