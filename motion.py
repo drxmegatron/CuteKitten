@@ -63,6 +63,10 @@ class Motion:
         self.posture=Posture()
         self.temperament = self.rng.uniform(.8, 1.2)
         self.curiosity = .5
+        self.emotion = 'content'
+        self.emotion_until = now
+        self.last_interaction = now
+        self.startle_until = now
         self.last_cursor = None
         self.cursor_interest_at = now
         self.cursor_sample_at = now
@@ -122,6 +126,8 @@ class Motion:
             self.posture.pending=name
             self.hold_until=max(self.hold_until,now+10)
             return True
+        if not auto and name in ('pet','feed'):
+            self.last_interaction = now
         self.first = False
         self.chase_end = 0
         self.investigating = False
@@ -220,6 +226,8 @@ class Motion:
             return
         distance = math.hypot(*cursor)
         moving = self.last_cursor is not None and math.hypot(cursor[0]-self.last_cursor[0], cursor[1]-self.last_cursor[1]) > 12
+        if self.last_cursor is not None and distance < 75 and math.hypot(cursor[0]-self.last_cursor[0],cursor[1]-self.last_cursor[1]) > 85:
+            self.startle_until = now + 4
         self.last_cursor = cursor
         if moving and 35 < distance < 350:
             self.curiosity = min(1., self.curiosity+elapsed*.18)
@@ -230,7 +238,7 @@ class Motion:
     def wants_investigation(self, now, d, cursor):
         return (cursor is not None and d.get('roam', True) and d.get('tracking', True)
                 and d['energy'] >= 60 and d['fullness'] >= 35
-                and self.curiosity >= .8 and now >= self.investigate_due
+                and now >= self.startle_until and self.curiosity >= .8 and now >= self.investigate_due
                 and now-self.cursor_interest_at <= 3 and 65 < math.hypot(*cursor) < 260)
 
     def learn_habits(self, now, d, hour, room):
@@ -252,6 +260,40 @@ class Motion:
         target=(zones.index(max(zones))+.5)/3
         position=room[0]/sum(room)
         return (1 if target>position else -1) if abs(target-position)>.12 else self.rng.choice([-1,1])
+
+    def update_emotion(self, now, d):
+        if now < self.startle_until:
+            self.emotion = 'startled'
+            self.emotion_until = self.startle_until
+            return
+        if now < self.emotion_until:
+            return
+        if d['energy'] < 40:
+            mood = 'sleepy'
+        elif now-self.last_interaction < 25 and d['affection'] >= 55:
+            mood = 'affectionate'
+        elif self.curiosity >= .75:
+            mood = 'curious'
+        elif d['energy'] >= 65 and self.activity_bout == 'playful':
+            mood = 'playful'
+        elif now-self.last_interaction > 180 and self.curiosity < .3 and d['energy'] >= 50:
+            mood = 'bored'
+        else:
+            mood = 'content'
+        self.emotion = mood
+        self.emotion_until = now + 8
+
+    def emotional_weight(self, action):
+        weights = {
+            'sleepy': {'sit':1.8,'yawn':2.,'run':.25,'jump':.25,'play':.4},
+            'startled': {'sit':1.6,'groom':1.3,'play':.2,'jump':.3},
+            'affectionate': {'sit':1.7,'groom':1.4},
+            'curious': {'walk':1.7,'sit':1.2},
+            'playful': {'play':1.8,'run':1.4,'jump':1.4},
+            'bored': {'walk':1.8,'play':1.4},
+            'content': {'groom':1.4,'sit':1.3}
+        }
+        return weights.get(self.emotion,{}).get(action,1.)
 
     def choice(self, now, d, hour):
         night = hour >= 22 or hour < 6
@@ -298,7 +340,7 @@ class Motion:
                 mood *= 1.8 if self.activity_bout == 'playful' else .65 if self.activity_bout == 'relaxed' else 1.
             if a == 'walk' and self.activity_bout == 'exploring':mood *= 1.8
             if a in ('sit','groom','yawn') and self.activity_bout == 'relaxed':mood *= 1.6
-            return max(.2,min(6,(age/hi)**2*2))*balance*mood
+            return max(.2,min(6,(age/hi)**2*2))*balance*mood*self.emotional_weight(a)
         overdue=[a for a in ready if now-self.recent.get(a,self.created)>CADENCE[a][1]]
         if overdue:
             return max(overdue,key=lambda a:(now-self.recent.get(a,self.created))/CADENCE[a][1])
@@ -327,6 +369,7 @@ class Motion:
         dx = dy = 0.
         self.notice = None
         self.observe(now, None if blocked or study or d['quiet'] else cursor)
+        self.update_emotion(now,d)
         if blocked:
             self.stop_walking(now)
             self.sequence.clear()
