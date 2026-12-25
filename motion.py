@@ -67,6 +67,7 @@ class Motion:
         self.emotion_until = now
         self.last_interaction = now
         self.startle_until = now
+        self.last_exploration_pause = now
         self.last_cursor = None
         self.cursor_interest_at = now
         self.cursor_sample_at = now
@@ -200,6 +201,20 @@ class Motion:
                 return True
         return False
 
+    def exploration_pause(self, now, d):
+        if self.user_plan or self.manual or self.chase_end or not d.get('roam',True):
+            return False
+        if now-self.last_exploration_pause < 20:
+            return False
+        self.last_exploration_pause = now
+        self.decide = now+self.rng.uniform(1.5,3.5)
+        return True
+
+    def wake_sequence(self, d):
+        if d['energy'] < 45:
+            return ['yawn','groom']
+        return ['yawn','stretch','groom']
+
     def story(self, act, now, d):
         # Existing clips form short contextual stories, not new animations.
         # Honor cooldowns and avoid piling on travel when tired.
@@ -207,6 +222,8 @@ class Motion:
         candidates={"walk":["sit"],"run":["yawn","sit"],"jump":["groom","sit"],
                     "play":["groom","sit"],"stretch":["walk"],"groom":["sit"]}
         tail=candidates.get(act,[])
+        if act=='walk' and self.emotion=='curious':tail=['sit']
+        if act=='play' and self.emotion=='sleepy':tail=['groom','yawn']
         if d["energy"]<45:tail=[x for x in tail if x not in TRAVEL]
         if not d["roam"]:tail=[x for x in tail if x not in TRAVEL]
         tail=[x for x in tail if now-self.recent.get(x,-1e9)>=CADENCE[x][0]]
@@ -380,7 +397,7 @@ class Motion:
             auto_wake=self.auto
             self.request("wake", now, auto=True)
             if auto_wake and not blocked:
-                self.sequence=["yawn","stretch","groom"]
+                self.sequence=self.wake_sequence(d)
         if self.investigating and (cursor is None or study or d['quiet'] or not d['roam'] or not d.get('tracking', True) or d['energy'] < 45 or (cursor is not None and math.hypot(*cursor) <= 55)):
             self.stop_walking(now)
         if self.chase_end and now >= self.chase_end:
@@ -412,9 +429,13 @@ class Motion:
                     if not (blocked and action in (*TRAVEL,"chase")):
                         self.request(action,now,auto=bool(self.sequence or self.user_plan or self.auto))
                 else:
+                    finished=self.clip
+                    was_auto=self.auto
                     self.enter("idle",now)
                     if self.sequence:
                         self.decide=now+.8
+                    if finished=='walk' and was_auto and not blocked and not study and not d['quiet']:
+                        self.exploration_pause(now,d)
 
         if not blocked and self.chase_end and cursor is not None:
             cx,cy=cursor
