@@ -39,6 +39,45 @@ Run the dependency-free regression suite:
 node --test tools/test_skeletal_rig.cjs
 ```
 
-Next stage: length-constrained inverse kinematics and ground reaction/contact
+Stage 8 adds length-constrained inverse kinematics and ground reaction/contact
 testing. Stage 7 only provides bounded pose controls; it is not a new runtime
 skeleton or a solution for existing run-cycle foot sliding.
+
+## Stage 8: contact-constrained new choreography
+
+`tools/ik_motion.cjs` exposes `actionPose(name,time)` and
+`drawAction(ctx,sheet,name,time,x,y,size)`. Three original development actions
+are available: `stalk` (5.4s), `pounce` (3.6s), and `long_stretch` (5.8s).
+They are not replacements for the production clips and are not called from
+the desktop runtime. Each uses the original side-view head, fur, and body
+renderer. Independent limb lengths are calibrated from the approved standing
+pose; analytic two-bone IK solves knee/elbow and wrist/hock positions, using
+a fixed distal paw offset. Stance targets are locked in world coordinates,
+and swing targets ease between anchors. Stalking and pouncing translate the
+root; the pounce also has a separate vertical root trajectory. The stretch
+keeps the hind paws planted while the front paws move forward one at a time.
+Each sequence ends in the exact original standing pose. No seated v6.4.3
+head assets or gaze controller are modified.
+
+The solver reports unreachable targets rather than silently treating them as
+solved; tests reject any reach error in these choreographies. The rig
+preserves mathematical limb lengths, but the painter uses stylized fur
+contours rather than a skinned mesh; it does not represent real feline anatomy.
+The new actions are author-designed, not animal motion capture. The existing
+run animation is unchanged, and the new routines have not been integrated
+with desktop collision, window bounds, or runtime scheduling.
+
+Run both development test files with Node:
+```
+node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs
+```
+
+To generate the development preview PNG sequence (requires the existing
+`tools/kitten.png` from artwork preparation and the development-only
+`@napi-rs/canvas` package):
+```
+node tools/render_ik_preview.cjs
+ffmpeg -framerate 30 -i ik_preview_frames/%04d.png -c:v libx264 -pix_fmt yuv420p stage8.mp4
+```
+The preview canvas is intentionally larger than the desktop sprite canvas to
+show root motion; runtime bounds integration is a later stage.

@@ -8,6 +8,8 @@ on:
       - 'tools/skeletal_rig.cjs'
       - 'tools/rig_curves.json'
       - 'tools/test_skeletal_rig.cjs'
+      - 'tools/ik_motion.cjs'
+      - 'tools/test_ik_motion.cjs'
       - '.github/workflows/skeletal-tests.yml'
   workflow_dispatch:
 jobs:
@@ -18,4 +20,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tools/test_skeletal_rig.cjs
+      - run: node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs

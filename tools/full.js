@@ -78,11 +78,11 @@ function hind(l,n){
  let {ax,ay,fx,fy,roll,far}=l;
  const swing=clamp((-9-(far?5:0)-fy)/16);
  const angle=.33+.17*swing+.004*(fx-ax);
- const joint=l.joint;
- const hx=mix(fx-31*sin(angle),-76+(far?9:0),n)+(joint?.wristX||0), yy=mix(fy-31*cos(angle),-14-(far?5:0),n)+(joint?.wristY||0);
+ const joint=l.joint,ik=l.ik;
+ const hx=ik?ik.wrist[0]:mix(fx-31*sin(angle),-76+(far?9:0),n)+(joint?.wristX||0), yy=ik?ik.wrist[1]:mix(fy-31*cos(angle),-14-(far?5:0),n)+(joint?.wristY||0);
  const dx=hx-ax,dy=yy-(ay+3),dist=Math.hypot(dx,dy);
  const arc=Math.sqrt(max(0,48*48-dist*dist*.25));
- const kx=mix(ax+.5*dx+arc*dy/Math.max(dist,1e-6),-23,n)+(joint?.kneeX||0),ky=mix(ay+3+.5*dy-arc*dx/Math.max(dist,1e-6),-37,n)+(joint?.kneeY||0);
+ const kx=ik?ik.knee[0]:mix(ax+.5*dx+arc*dy/Math.max(dist,1e-6),-23,n)+(joint?.kneeX||0),ky=ik?ik.knee[1]:mix(ay+3+.5*dy-arc*dx/Math.max(dist,1e-6),-37,n)+(joint?.kneeY||0);
  const root=far?ax-37:-99;
  
  const co=cos(roll),sn=sin(roll),P=(x,y)=>[fx+x*co-y*sn,fy+x*sn+y*co];
@@ -304,7 +304,7 @@ function cat(sheet,m){
 
  
  if(rear){
-  let l=hind({ax,ay,fx,fy,far,rear,roll,joint:m.rigLegs?.[k]},nap);
+  let l=hind({ax,ay,fx,fy,far,rear,roll,joint:m.rigLegs?.[k],ik:m.ikLegs?.[k]},nap);
   
   paths.push(l);continue
  }
@@ -317,6 +317,8 @@ function cat(sheet,m){
  }
  const joint=m.rigLegs?.[k];
  if(joint){ex+=joint.kneeX||0;ey+=joint.kneeY||0;wx+=joint.wristX||0;wy+=joint.wristY||0;}
+ const ik=m.ikLegs?.[k];
+ if(ik){[ex,ey]=ik.knee;[wx,wy]=ik.wrist;}
 
  let d=
  `M${ax-22} ${ay-22}
