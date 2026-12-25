@@ -1,0 +1,17 @@
+{
+  "art": {
+    "files": 5786,
+    "bytes": 82220365,
+    "sha256": "e827bcc38d21cf8d48138bb0896b7e4bc547370eb7c1008771587ab1c75efc6a"
+  },
+  "head_art": {
+    "files": 15130,
+    "bytes": 78117628,
+    "sha256": "7a613fe102a04e2ed0208c915ee56f164017b8076e64f0f9e9542f856a4a30cc"
+  },
+  "coat_art.zip": {
+    "files": 1,
+    "bytes": 52583438,
+    "sha256": "f66175f20f7eea72b7e6481dbc2dcc369e1921b9bccffa9fc088ea6b451b04d0"
+  }
+}

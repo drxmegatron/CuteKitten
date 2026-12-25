@@ -1,0 +1,17 @@
+# One-time local artwork import. Tracked assets, if added later, remain tracked.
+/art/
+/head_art/
+/coat_art.zip
+/tools/kitten.png
+/tools/vuena_cat.glb
+
+# Local state, caches and secrets
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+memory.json
+*.log
+*.tmp
+.asset-import-*/

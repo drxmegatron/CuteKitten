@@ -1,0 +1,17 @@
+OPENPETS — DESIGN REFERENCE
+OpenPetsHQ/openpets (MIT; copyright 2026 OpenPets)
+https://github.com/OpenPetsHQ/openpets
+https://github.com/OpenPetsHQ/openpets/blob/main/LICENSE
+https://docs.openpets.dev/pets/
+https://github.com/OpenPetsHQ/openpets/blob/main/docs/desktop.md
+
+Public documentation was inspected: one movement owner, fractional
+coordinates, movement-dependent updates, recent-pointer release velocity,
+independent toy physics with arrival checks, and interruptible play.
+Repository checkout failed with a certificate error; direct code-file
+retrieval was also unavailable. No OpenPets TypeScript, Electron runtime,
+character assets, or copyrighted interface designs were copied. This
+release contains original Python implementations of these documented
+general design concepts, tailored to the existing Silver Kitten app.
+OpenPets is not required at runtime or bundled. Existing third-party
+asset credits remain in ASSET_CREDITS.txt and HEAD_ASSET_CREDITS_v6.4.3.txt.

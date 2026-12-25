@@ -1,0 +1,10 @@
+v7.3 — non-Windows tests only.
+
+.............................................................................................................
+----------------------------------------------------------------------
+Ran 109 tests in 5.620s
+
+OK
+Nested action seconds across three 2-hour simulations: {'breathe': 3300, 'look': 1102, 'groom': 1025, 'wash': 1025, 'yawn': 829}
+
+Verified 20913 colour frame/patch alpha masks match originals. Colour pack entry coverage and CRC verified. All 20916 original art/head_art entries byte-identical to v7.2 package. Original silver remains true-colour. Native Windows/Tk/ARM64 test pending.

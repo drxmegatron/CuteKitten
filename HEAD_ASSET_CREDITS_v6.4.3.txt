@@ -1,0 +1,57 @@
+v6.4.2 — Sharp vertical in-betweens
+18 additional pitch drawings generated from the existing approved kitten reference. Existing v6.4.1 assets and source licenses retained.
+
+v6.4.1 — Two-axis head art
+Eight up/down perspective head drawings generated for this project using the approved v6.4 source sheet. Original v6.4 head art and retained v6.3 seated body reused.
+
+SILVER KITTEN v6.3 — Living posture update
+All new animations use the existing credited 2D rig and reference artwork.
+No new third-party artwork, models or runtime dependencies were introduced.
+
+SILVER KITTEN v6.2 — REUSE AND LICENSE RECORD (25 Dec 2026)
+The visible character comes from our existing approved silver-blue
+turnaround sheet (tools/kitten.png). No other character mesh is rendered
+or substituted for this kitten.
+
+REUSED / INSPECTED ACTUAL FILES
+1. Vuena, Cute Pets & Wildlife free cat, CC0 1.0.
+   https://github.com/Vuena/free-low-poly-animals-cc0
+   https://raw.githubusercontent.com/Vuena/free-low-poly-animals-cc0/main/GLB/animal_cat.glb
+   Downloaded GLB (942024 bytes), repository CC0 license and embedded
+   copyright, inspected 19 bones and 12 clips in actual file. The current
+   creator web page lists 13, but this repository copy has 12. Sit, sleep,
+   idle_alt joint tracks were inspected numerically. Sit and sleep clips
+   mostly hold their poses; idle_alt contains substantial subtle movement.
+   Reduced relative quaternion head/ear/spine keys to signed normalized
+   curves in tools/vuena_motion.json, scaled for our 2D proportions.
+   Used the head and ear rhythms in seated/standing head motion and the
+   spine/ear rhythm during sleep, not the mesh or foreign character design.
+   Source GLB and creator license included in tools (development only).
+   CC0: https://creativecommons.org/publicdomain/zero/1.0/
+2. Orange Tabby by vinish.dev, CC BY 4.0.
+   https://vinish.dev/free-3d-models/cats
+   https://vinish-models.pages.dev/cats/orange-tabby.glb
+   https://creativecommons.org/licenses/by/4.0/
+   Existing GLB verified embedded author/license and 6 clips.
+   Walk/Run skeletal data projected to side view, fitted to original rig,
+   interpolated and retimed in previous versions. Kept those frames.
+3. Original Ginger desktop pet, user's existing project.
+   Reused its bounded winfo_pointerxy relative gaze calculation, adapted
+   with easing, hysteresis, separate cropped eye patches and direction
+   mirroring. No external code required.
+
+REVIEWED, NOT INCORPORATED
+DreamNoms, Somali Cat Animated ver 1.2:
+https://sketchfab.com/3d-models/somali-cat-animated-ver-12-e185c3fd92b64c32b4515a32b29252fc
+Creator lists CC Attribution, idle/walk/sit/sit down/stand up. Listing
+reviewed; actual GLB not downloaded or tested. Not used because the
+already available rigs and sheet provide sufficient movement data.
+LuizMelo, Pet Cats Pack:
+https://luizmelo.itch.io/pet-cat-pack
+Creator lists CC0, 12 pixel art clips per cat; 20-22px character width.
+Listing inspected; not downloaded or retargeted because too low resolution
+and style differs. No pixels or motion from this asset included.
+WildxHV desktop-pet:
+https://github.com/WildxHV/desktop-pet
+Source listing inspected; not copied (different dependencies and license
+not verified). Original Ginger code selected instead.
