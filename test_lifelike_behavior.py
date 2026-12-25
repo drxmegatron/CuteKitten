@@ -102,5 +102,24 @@ class LifelikeBehaviorTests(unittest.TestCase):
         m.update_emotion(210,d)
         self.assertEqual(m.emotion,'curious')
 
+    def test_exploration_pause_is_bounded(self):
+        m=Motion(0,random.Random(1))
+        self.assertTrue(m.exploration_pause(25,dict(roam=True)))
+        self.assertGreaterEqual(m.decide,26.5)
+        self.assertLessEqual(m.decide,28.5)
+        self.assertFalse(m.exploration_pause(30,dict(roam=True)))
+
+    def test_pause_respects_user_control(self):
+        m=Motion(0,random.Random(1))
+        m.user_plan=True
+        self.assertFalse(m.exploration_pause(30,dict(roam=True)))
+        m.user_plan=False
+        self.assertFalse(m.exploration_pause(30,dict(roam=False)))
+
+    def test_wake_sequence_matches_energy(self):
+        m=Motion(0,random.Random(1))
+        self.assertEqual(m.wake_sequence(dict(energy=30)),['yawn','groom'])
+        self.assertEqual(m.wake_sequence(dict(energy=80)),['yawn','stretch','groom'])
+
 if __name__ == '__main__':
     unittest.main()
