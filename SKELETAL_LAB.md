@@ -427,3 +427,19 @@ four-footed mount or a complete window-top transfer. Real window-side
 climbing, cresting/landing on a window, icon discovery and balancing
 remain separate stages. Native Windows ARM64 visual/performance
 testing is still required.
+
+## AI voice input — optional Windows microphone
+
+Open Talk and click **Speak**, wait for the listening indicator, and say one
+short English sentence. Review the recognized draft and click **Send** to
+use the normal pet command or local LLM path. Click **Cancel mic** or close
+the Talk window to stop. The 18-second process deadline also releases the
+microphone. No always-on listener, sound files, network speech API, or new
+Python packages are used. Windows PowerShell loads the installed desktop
+System.Speech English dictation engine; this is independent of Ollama.
+If the local speech recognizer is missing, check Windows Speech language
+settings and microphone permissions. Typing remains available. Native
+Snapdragon ARM64 microphone quality and recognizer availability have not
+yet been verified; Windows CI checks the script syntax and mocked inputs
+without accessing a microphone. This feature recognizes speech; it does
+not produce spoken replies.

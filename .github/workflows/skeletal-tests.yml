@@ -16,6 +16,8 @@ on:
       - 'tools/zip_runtime_pack.py'
       - 'lifelike.py'
       - 'pet.py'
+      - 'voice_input.py'
+      - 'test_voice_input.py'
       - 'brain.py'
       - 'test_lifelike_runtime.py'
       - 'live_rig.py'

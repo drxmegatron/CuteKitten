@@ -31,6 +31,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 from brain import PetState, local_ai, valid_model, PET_NAME
+from voice_input import VoiceInput
 
 KEY = "#ff00ff"
 H = SPRITE_HEIGHT + 54
@@ -106,6 +107,8 @@ class Pet:
         self.history = []
         self.results = queue.Queue()
         self.ai_busy = False
+        self.voice = VoiceInput()
+        self.voice_button = self.voice_hint = None
         self.closed = False
         self.last_geometry = None
         self.canvas.bind("<ButtonPress-1>", self.press)
@@ -920,6 +923,7 @@ class Pet:
             return
         p = self.panel = tk.Toplevel(self.root)
         p.title(f"{PET_NAME} — Companion")
+        p.protocol("WM_DELETE_WINDOW", self.close_chat)
         p.geometry("470x530")
         p.minsize(320, 370)
         p.configure(bg="#17253c")
@@ -943,12 +947,54 @@ class Pet:
         self.entry.pack(side="left", fill="x", expand=True)
         self.entry.bind("<Return>", lambda e: self.send())
         ttk.Button(row, text="Send", command=self.send).pack(side="right", padx=(8,0))
+        self.voice_button = ttk.Button(row, text="Speak", command=self.toggle_voice)
+        self.voice_button.pack(side="right", padx=(8,0))
+        self.voice_hint = tk.Label(p, text="Speak: offline English voice input; review before sending.", bg="#17253c", fg="#c0e2ff", wraplength=400, justify="left", font=("Segoe UI", 9))
+        self.voice_hint.pack(fill="x", padx=16, pady=(0,5))
         buttons = tk.Frame(p, bg="#17253c")
         buttons.pack(fill="x", padx=16, pady=(0,12))
         ttk.Button(buttons,text="Local AI on/off",command=lambda: self.toggle("ai")).pack(side="left")
         ttk.Button(buttons,text="Saved notes",command=lambda: self.add_chat("Memory",self.state.reply("memory"))).pack(side="right")
         self.entry.focus_set()
         self.refresh_status()
+
+    def close_chat(self):
+        self.voice.cancel()
+        if self.panel and self.panel.winfo_exists():
+            self.panel.destroy()
+        self.panel = self.chatbox = self.voice_button = self.voice_hint = None
+
+    def toggle_voice(self):
+        if self.voice.active:
+            self.voice.cancel()
+            self.voice_status("Listening cancelled.")
+        else:
+            self.voice_status(self.voice.start())
+
+    def voice_status(self, message):
+        if self.voice_button is not None:
+            self.voice_button.configure(text="Cancel mic" if self.voice.active else "Speak")
+        if self.voice_hint is not None:
+            self.voice_hint.configure(text=message)
+
+    def voice_tick(self, now):
+        if not self.voice.active:
+            return
+        if not self.panel or not self.panel.winfo_exists():
+            self.voice.cancel()
+            return
+        result = self.voice.poll(now)
+        if result is None:
+            return
+        if result.text:
+            existing = self.entry.get()
+            addition = (" " if existing and not existing[-1].isspace() else "") + result.text
+            if len(existing) + len(addition) > 1000:
+                self.voice_status("Text is too long. Send or shorten your draft, then try again.")
+                return
+            self.entry.insert("end", addition)
+            self.entry.focus_set()
+        self.voice_status(result.message)
 
     def add_chat(self, who, msg):
         if self.panel and self.panel.winfo_exists() and self.chatbox:
@@ -1558,6 +1604,7 @@ class Pet:
 
     def step(self):
         now=time.monotonic()
+        self.voice_tick(now)
         d=self.state.data
         if now-self.last_min>=60:
             self.last_min=now
@@ -1667,6 +1714,7 @@ class Pet:
         if self.closed:
             return
         self.closed=True
+        self.voice.cancel()
         self.cancel_climb(time.monotonic())
         self.coats.close()
         self.lifelike.pack.close()
