@@ -210,3 +210,44 @@ test('jump hind paws leave the floor once and grip fixed wall anchors directly',
   assert(landed[4]&&landed[12]);
  }
 });
+test('window crest grips top with forepaws first, maintains support, then steps onto top',()=>{
+ const {crestPose,CREST,topWalk,WALK,CORNER}=require('./ledge_crest.cjs');
+ const {REST,KEYS}=require('./ik_motion.cjs');
+ for(const cycles of [3,6,7,12]){
+  let prev=null;
+  for(let i=0;i<=1600;i++){
+   const t=CREST*i/1600,p=crestPose(t,cycles);
+   assert(p.error<1e-6&&p.planted>=2);
+   for(const k of KEYS){
+    const f=p.feet[k],j=p.m.ikLegs[k],dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+    assert(Math.abs(dist(j.root,j.knee)-REST[k].lengths[0])<1e-6);
+    assert(Math.abs(dist(j.knee,j.wrist)-REST[k].lengths[1])<1e-6);
+    if(f.contact&&f.surface==='top'){assert(f.p[0]>CORNER.x);assert(f.p[1]<CORNER.y);}
+    if(prev&&prev.feet[k].contact&&f.contact)assert(dist(prev.feet[k].p,f.p)<1e-7);
+    if((k===4||k===12)&&f.surface==='top')assert(p.feet[0].surface==='top'||p.feet[8].surface==='top');
+    if(f.surface==='air'&&f.p[0]>=CORNER.x)assert(f.p[1]<CORNER.y);
+   }prev=p;
+  }
+  for(const k of KEYS)assert(Math.hypot(...prev.feet[k].p.map((v,j)=>v-topWalk(0).feet[k].p[j]))<1e-7);
+ }
+ let prev=null;
+ for(let i=0;i<=1000;i++){const p=topWalk(WALK*i/1000);assert(p.error<1e-6&&p.planted>=3);
+ for(const k of KEYS)if(prev&&prev.feet[k].contact&&p.feet[k].contact)assert.deepEqual(prev.feet[k].p,p.feet[k].p);
+ prev=p;}
+ assert.equal(prev.x,455);assert.equal(prev.planted,4);
+});
+test('ledge renderer calibrates actual heights and never clips crest or landing',async()=>{
+ const {ledgeSample,ledgeDuration}=require('./edge_climb_worker.cjs');
+ const render=await createRenderer(),idle=fs.readFileSync(path.join(__dirname,'../art/idle/0.png')).toString('base64');
+ for(const [cycles,height] of [[3,232],[6,295],[7,305],[12,418]]){
+  const D=ledgeDuration(cycles);
+  for(let i=0;i<=Math.ceil(D*12);i++){const t=Math.min(D,i/12),r=render({op:'climb',id:i,t,cycles,height,style:'ledge'});
+   assert.equal(r.style,'ledge');assert.equal(r.height,height);
+   assert(r.dx>=-1e-7&&r.dx<=303+1e-7);assert(r.rise>=0&&r.rise<=height+1e-7);
+  }
+  const r=render({op:'climb',id:0,t:D,cycles,height,style:'ledge'});
+  assert.equal(r.png,idle);assert(Math.abs(r.dx-303)<1e-7);assert.equal(r.rise,height);
+  for(const stride of [23,33])for(let i=0;i<=400;i++)assert(ledgeSample(D*i/400,cycles,191+cycles*.58*stride).error<1e-6);
+ }
+ assert(!valid({op:'climb',id:0,t:0,cycles:6,style:'ledge',height:1000}));
+});

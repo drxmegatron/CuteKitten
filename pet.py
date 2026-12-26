@@ -648,6 +648,7 @@ class Pet:
         m.add_command(label="Screen-edge climbing: "+("ON" if self.state.data.get("edge_climb",False) else "OFF"),command=lambda:self.say(self.climb_command("climb off" if self.state.data.get("edge_climb",False) else "climb on"),5,True))
         m.add_command(label="Try screen-edge climb",command=lambda:self.say(self.climb_command("climb demo"),5,True))
         m.add_command(label="Try jump-and-grip climb",command=lambda:self.say(self.climb_command("climb jump"),5,True))
+        m.add_command(label="Climb onto window top (experimental)",command=lambda:self.say(self.climb_command("climb window"),5,True))
         m.add_command(label="Explore reachable locations",command=lambda:self.say(self.desktop_command("explore now"),5,True))
         m.add_command(label="Intelligent exploration: "+("ON" if self.state.data.get("intelligent_explore",True) else "OFF"),command=lambda:self.say(self.desktop_command("intelligent off" if self.state.data.get("intelligent_explore",True) else "intelligent on"),5,True))
         m.add_command(label="Inspect exploration routes",command=lambda:self.say(self.desktop_command("desktop map"),8,True))
@@ -721,7 +722,7 @@ class Pet:
 
     def command(self,text):
         cmd=normalize(text)
-        if cmd in ("climb on","climb off","climb left","climb right","climb demo","climb jump","climb jump left","climb jump right"):
+        if cmd in ("climb on","climb off","climb left","climb right","climb demo","climb jump","climb jump left","climb jump right","climb window","climb window left","climb window right"):
             return self.climb_command(cmd)
         if cmd in ("live on","live off","live demo","live observe","live stretch","live probe","live stalk","live pounce","live idle","live expressions on","live expressions off"):
             return self.live_command(cmd)
@@ -1425,6 +1426,11 @@ class Pet:
         w=self.world;work=self.work()
         w.sync(work,self.windows.scan(now,work,force=True),now)
         side=-1 if cmd.endswith(" left") else 1 if cmd.endswith(" right") else (-1 if w.x-w.ground.lo<w.ground.hi-w.x else 1)
+        if cmd.startswith("climb window"):
+            direction=-1 if cmd.endswith(" left") else 1 if cmd.endswith(" right") else None
+            if not self.climb.start_ledge(w,self.windows.rects,direction,now,self.interaction_id):
+                return "I need a clear, floor-adjacent window with a reachable top and space around its side."
+            return "I'll approach the window, climb up and pull myself onto its top."
         style="hop" if cmd.startswith("climb jump") else "step"
         if not self.climb.start(w,self.windows.rects,side,now,self.interaction_id,style=style):return "That edge is obstructed or has too little room."
         return "I'll approach the edge, hop up and grip it." if style=="hop" else "I'll approach the edge, climb a little and return."
@@ -1463,7 +1469,7 @@ class Pet:
             stamp=("edge_climb",frame.serial,s.side)
             self.display_body_frame(stamp,frame.png,s.side)
             # Only advance world/window position after the exact paired PNG.
-            w.x=s.x;w.y=s.floor-frame.rise
+            w.x=s.x+s.side*frame.dx;w.y=s.floor-frame.rise
             self.x=w.x-HALF;self.y=w.y-FOOT
             if self.last_eye_stamp is not None:
                 self.canvas.itemconfigure(self.eye_sprite,state="hidden");self.last_eye_stamp=None;self.eye_photo=None

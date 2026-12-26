@@ -3,7 +3,7 @@ from unittest.mock import patch
 from pathlib import Path
 from brain import DEFAULT
 from desktop_world import World,WindowRect
-from edge_climb import EdgeClimber,edge_clear,expected_rise,duration,MOUNT,CYCLE,PAUSE,WORKER,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP
+from edge_climb import EdgeClimber,edge_clear,expected_rise,duration,MOUNT,CYCLE,PAUSE,WORKER,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP,ledge_plan,ledge_duration,ledge_expected
 from live_rig import RigWorker
 import test_controls
 
@@ -20,6 +20,9 @@ class Worker:
         style=r.get("style","step")
         planted=(0 if HOP_LAUNCH<=t<HOP_GRIP else 1 if HOP_GRIP<=t<HOP_SECOND_GRIP else 4) if style=="hop" and phase=="mount" else 4
         reply=dict(id=r["id"],cycles=s,t=t,duration=D,rise=expected_rise(t,s),phase=phase,style=style,planted=planted,png=base64.b64encode(IDLE).decode())
+        if style=="ledge":
+            ph,rise,dx=ledge_expected(t,s,r["height"])
+            reply.update(phase=ph,rise=rise,dx=dx,height=r["height"],duration=ledge_duration(s),planted=4)
         if self.error:reply.update(self.error)
         return reply
     def close(self):self.closed=True
@@ -157,3 +160,87 @@ class PetClimbTests(unittest.TestCase):
         p=self.configure();p.command("climb off")
         self.assertIn("climb on",p.command("climb right"))
         p.command("climb on");p.focus(25);self.assertIn("rest",p.command("climb left"))
+
+class LedgeClimbTests(unittest.TestCase):
+    def test_clearance_and_reachable_window(self):
+        w=World(WORK,350,946);rect=WindowRect(12,500,651,1100,950)
+        for side in (-1,1):
+            plan=ledge_plan(w,[rect],side)
+            self.assertIsNotNone(plan)
+            self.assertEqual(plan[3],side)
+            self.assertTrue(plan[2].contains(plan[5]+side*303))
+        self.assertIsNone(ledge_plan(w,[WindowRect(12,500,651,1100,800)]))
+        self.assertIsNone(ledge_plan(w,[WindowRect(12,500,380,1100,950)]))
+        self.assertIsNone(ledge_plan(w,[rect,WindowRect(13,350,460,1200,940)]))
+    def test_full_ledge_transfer_and_exact_destination_both_sides(self):
+        for side in (-1,1):
+            w=World(WORK,350,946);rect=WindowRect(12,500,651,1100,950)
+            w.sync(WORK,[],0);worker=Worker();c=EdgeClimber(0,lambda:worker)
+            self.assertTrue(c.start_ledge(w,[rect],side,0,7))
+            s=c.active;w.x=s.x;self.assertTrue(c.mount(0,w));w.support=None
+            phases=set()
+            for i in range(1000):
+                t=i/30
+                self.assertTrue(c.valid(w,[rect],7,t))
+                frame=c.step(t)
+                if not frame:continue
+                phases.add(frame.phase);w.x=s.x+side*frame.dx;w.y=s.floor-frame.rise
+                if frame.done:c.finish(t,w);break
+            self.assertEqual(phases,{"mount","ascend","crest","topwalk"})
+            self.assertEqual(w.support.id,rect.id);self.assertEqual(w.y,rect.top)
+            self.assertEqual(w.x,s.x+side*303);self.assertTrue(w.support.contains(w.x))
+            self.assertTrue(worker.closed)
+    def test_ledge_cancels_when_window_moves_and_rejects_bad_frame(self):
+        w=World(WORK,350,946);rect=WindowRect(12,500,651,1100,950)
+        worker=Worker();c=EdgeClimber(0,lambda:worker)
+        self.assertTrue(c.start_ledge(w,[rect],1,0,7));s=c.active;w.x=s.x
+        self.assertTrue(c.mount(0,w));w.support=None
+        worker.error={"dx":5}
+        with self.assertRaisesRegex(ValueError,"Invalid ledge trajectory"):c.step(0)
+        self.assertFalse(c.valid(w,[WindowRect(12,500,652,1100,950)],7,.1))
+        s.rise=50;w.y=s.floor-50;c.cancel(.1,w)
+        self.assertTrue(worker.closed);self.assertIsNotNone(w.flight)
+    def test_real_worker_ledge_protocol(self):
+        if not shutil.which("node"):
+            if os.getenv("LIVE_RIG_REQUIRED"):self.fail("Node required")
+            self.skipTest("Node unavailable")
+        available=subprocess.run(["node","-e","require('@napi-rs/canvas')"],cwd=WORKER.parent,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+        if not available and os.getenv("LIVE_RIG_REQUIRED")!="1":self.skipTest("Optional canvas not installed")
+        worker=RigWorker(["node",str(WORKER)])
+        try:
+            for i,t in enumerate([0,3,7.9,8.6,9.5,10.9,12,ledge_duration(6)]):
+                worker.submit(dict(op="climb",id=i,cycles=6,t=t,height=295,style="ledge"))
+                end=time.monotonic()+6
+                while time.monotonic()<end:
+                    reply=worker.poll()
+                    if reply is not None:break
+                    time.sleep(.005)
+                else:self.fail("Climb renderer timeout")
+                self.assertNotIn("error",reply)
+                ph,rise,dx=ledge_expected(t,6,295)
+                self.assertEqual(reply["phase"],ph)
+                self.assertAlmostEqual(reply["rise"],rise,places=6)
+                self.assertAlmostEqual(reply["dx"],dx,places=6)
+        finally:
+            worker.close()
+            if worker.thread:worker.thread.join(3)
+
+class PetLedgeTests(unittest.TestCase):
+    setUp=test_controls.ControlChecks.setUp
+    stub=test_controls.ControlChecks.stub
+    configure=PetClimbTests.configure
+    def test_command_lands_and_keeps_window_support(self):
+        from desktop_world import surfaces_from_rects
+        p=self.configure();t=p.motion.start+1
+        rect=WindowRect(12,500,651,1100,950)
+        p.windows.rects=[rect];p.windows.scan=lambda *a,**kw:surfaces_from_rects(p.windows.rects,WORK)
+        p.world.x=352;p.x=200
+        with patch("pet.time.monotonic",return_value=t):
+            self.assertIn("pull",p.command("climb window right"))
+        for i in range(1,1000):
+            with patch("pet.time.monotonic",return_value=t+i/30):p.step()
+            if not p.climb_active():break
+        self.assertTrue(self.worker.closed);self.assertEqual(p.world.support.id,12)
+        self.assertEqual(p.world.x,655);self.assertEqual(p.world.y,651)
+        with patch("pet.time.monotonic",return_value=t+(i+1)/30):p.step()
+        self.assertEqual(p.world.support.id,12)

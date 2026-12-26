@@ -1,10 +1,10 @@
 """Screen-edge climbing controller: opt-in, paired pose/position, fail closed.
-No window input, no artificial desktop platforms, no real window-side climbs yet.
+No window input or artificial desktop platforms. Window transfer is explicit opt-in.
 """
 from dataclasses import dataclass
 from pathlib import Path
 import base64,math,struct
-from desktop_world import HALF,FOOT
+from desktop_world import HALF,FOOT,surfaces_from_rects
 from exploration import overlaps
 from live_rig import RigWorker
 WORKER=Path(__file__).parent/"tools"/"edge_climb_worker.cjs"
@@ -16,6 +16,8 @@ MOUNT=2.55
 PAUSE=.45
 HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP=1.12,1.45,1.58
 W,H=304,240
+CREST,WALK=3.2,4.32
+Y_OFFSETS=(0,-7,-34,-40,-39,-48,-60,-70,-80,-105,-120,-125,-130,-160,-175,-188,-191)
 
 def duration(cycles):return 2*MOUNT+2*cycles*CYCLE+PAUSE
 
@@ -38,6 +40,44 @@ def edge_clear(work,rects,side,cycles):
     bounds=(l,b-4-FOOT-height,l+W,b) if side<0 else (r-W,b-4-FOOT-height,r,b)
     return not any(overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects)
 
+def ledge_plan(w,rects,side=None):
+    """Only floor-adjacent window sides with a fully visible destination."""
+    l,t,r,b=w.work;floor=w.ground.top;options=[]
+    for rect in rects:
+        height=floor-rect.top;ascent=height-191
+        cycles=max(3,min(12,round(ascent/STRIDE)))
+        if not 23<=ascent/(cycles*.58)<=33 or rect.bottom<floor-20 or rect.top<t+FOOT+5:continue
+        for direction in (-1,1):
+            if side is not None and direction!=side:continue
+            wall=rect.left if direction>0 else rect.right
+            x=wall-direction*148;end=wall+direction*155
+            if not w.ground.contains(x):continue
+            dest=next((p for p in surfaces_from_rects(rects,w.work) if p.id==rect.id and p.contains(end)),None)
+            if not dest:continue
+            bounds=(min(x,end)-HALF,rect.top-FOOT,max(x,end)+HALF,floor+4)
+            if bounds[0]<l or bounds[2]>r or any(p.id!=rect.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):continue
+            options.append((abs(w.x-x),rect,dest,direction,cycles,x,height))
+    return min(options,key=lambda p:p[0],default=None)
+
+def ledge_duration(cycles):return MOUNT+cycles*CYCLE+CREST+WALK
+
+def ledge_expected(t,cycles,height):
+    up=cycles*CYCLE;ascent=height-191
+    def smooth(v):
+        v=max(0,min(1,v));return v*v*(3-2*v)
+    if t<MOUNT:return "mount",0.,0.
+    if t<MOUNT+up:
+        # Same contact clock as the ordinary climb, with calibrated stride.
+        return "ascend",expected_rise(t,cycles)*ascent/(cycles*STRIDE),0.
+    if t<MOUNT+up+CREST:
+        local=t-MOUNT-up;u=max(0,min(16,local/.2));i=min(15,math.floor(u))
+        dy=Y_OFFSETS[i]+(Y_OFFSETS[i+1]-Y_OFFSETS[i])*(u-i)
+        dx=200*smooth(local/CREST)+12*math.sin(math.pi*max(0,min(1,local/.8)))**2
+        return "crest",ascent-dy,dx
+    u=max(0,min(6,(t-MOUNT-up-CREST)/.72))
+    progress=u*u*(.5-u)/.25**2 if u<.25 else 6-(6-u)**2*(.5-(6-u))/.25**2 if u>5.75 else u
+    return "topwalk",height,200+103*progress/6
+
 @dataclass
 class Scene:
     side:int
@@ -53,6 +93,9 @@ class Scene:
     last_poll:float=0
     last_t:float=-1
     rise:float=0
+    target:object=None
+    destination:object=None
+    height:float=0
 
 @dataclass(frozen=True)
 class Frame:
@@ -62,6 +105,7 @@ class Frame:
     phase:str
     png:bytes
     done:bool
+    dx:float=0
 
 class EdgeClimber:
     def __init__(self,now,worker_factory=None):
@@ -75,11 +119,32 @@ class EdgeClimber:
         self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style=style,last_poll=now)
         return True
 
+    def start_ledge(self,w,rects,side,now,token):
+        if self.active or w.flight or not w.support or w.support.id!=0:return False
+        plan=ledge_plan(w,rects,side)
+        if not plan:return False
+        _,rect,dest,side,cycles,x,height=plan
+        self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style="ledge",last_poll=now,target=rect,destination=dest,height=height)
+        return True
+
+    def scene_duration(self):
+        s=self.active
+        return ledge_duration(s.cycles) if s.style=="ledge" else duration(s.cycles)
+
     def valid(self,w,rects,token,now):
         s=self.active
-        if not s or token!=s.token or w.work!=s.work or now-s.last_poll>1.5 or not edge_clear(w.work,rects,s.side,s.cycles):return False
+        if not s or token!=s.token or w.work!=s.work or now-s.last_poll>1.5:return False
+        if s.style=="ledge":
+            # Validate the exact planned window, not a newly selected substitute.
+            # Other candidates must not hide the originally selected one.
+            if not any(p==s.target for p in rects):return False
+            l,t,r,b=s.work;end=s.x+s.side*303
+            bounds=(min(s.x,end)-HALF,s.target.top-FOOT,max(s.x,end)+HALF,s.floor+4)
+            if any(p.id!=s.target.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):return False
+            if s.destination not in surfaces_from_rects(rects,w.work):return False
+        elif not edge_clear(w.work,rects,s.side,s.cycles):return False
         if s.stage=="approach":return bool(w.support and w.support.id==0 and not w.flight and now-s.issued<30)
-        return not w.flight and abs(w.x-s.x)<=2
+        return not w.flight and (s.style=="ledge" or abs(w.x-s.x)<=2)
 
     def limit_walk(self,w,dx):
         s=self.active
@@ -97,33 +162,41 @@ class EdgeClimber:
     def _request(self,now,t):
         self.serial+=1;s=self.active
         request=dict(op="climb",id=self.serial,cycles=s.cycles,t=t,style=s.style)
+        if s.style=="ledge":request["height"]=s.height
         self.pending=(request,now);self.worker.submit(request)
 
     def _validate(self,r,req):
-        s=self.active;D=duration(s.cycles)
+        s=self.active;D=self.scene_duration()
         if not isinstance(r,dict) or r.get("error") or r.get("id")!=req["id"] or r.get("cycles")!=s.cycles or r.get("style","step")!=s.style:raise ValueError("Climb response mismatch")
         t=float(r["t"]);d=float(r["duration"]);rise=float(r["rise"]);phase=r["phase"]
-        if not all(map(math.isfinite,(t,d,rise))) or abs(d-D)>1e-7 or abs(t-min(req["t"],D))>1e-7 or not 0<=rise<=s.cycles*STRIDE+1e-6 or t<=s.last_t:
+        if not all(map(math.isfinite,(t,d,rise))) or abs(d-D)>1e-7 or abs(t-min(req["t"],D))>1e-7 or not 0<=rise<=(s.height if s.style=="ledge" else s.cycles*STRIDE)+1e-6 or t<=s.last_t:
             raise ValueError("Invalid climb trajectory")
-        if phase not in ("mount","ascend","pause","descend","dismount"):raise ValueError("Invalid climb phase")
-        up=s.cycles*CYCLE
-        expected="mount" if t<MOUNT else "dismount" if t>D-MOUNT else "ascend" if t<MOUNT+up else "pause" if t<MOUNT+up+PAUSE else "descend"
-        if phase!=expected or abs(rise-expected_rise(t,s.cycles))>1e-5:
-            raise ValueError("Invalid climb phase displacement")
-        if phase=="ascend" and rise+1e-6<s.rise or phase=="descend" and rise>s.rise+1e-6:raise ValueError("Wrong climb direction")
+        dx=0.
+        if s.style=="ledge":
+            expected,erise,edx=ledge_expected(t,s.cycles,s.height)
+            dx=float(r["dx"])
+            if r.get("height")!=s.height or not math.isfinite(dx) or phase!=expected or abs(dx-edx)>1e-5 or abs(rise-erise)>1e-5:
+                raise ValueError("Invalid ledge trajectory")
+        else:
+            if phase not in ("mount","ascend","pause","descend","dismount"):raise ValueError("Invalid climb phase")
+            up=s.cycles*CYCLE
+            expected="mount" if t<MOUNT else "dismount" if t>D-MOUNT else "ascend" if t<MOUNT+up else "pause" if t<MOUNT+up+PAUSE else "descend"
+            if phase!=expected or abs(rise-expected_rise(t,s.cycles))>1e-5:
+                raise ValueError("Invalid climb phase displacement")
+            if phase=="ascend" and rise+1e-6<s.rise or phase=="descend" and rise>s.rise+1e-6:raise ValueError("Wrong climb direction")
         planted=r["planted"]
         if type(planted) is not int:raise ValueError("Lost wall grip")
         if s.style=="hop" and phase=="mount" and HOP_LAUNCH<=t<HOP_SECOND_GRIP:
             # Zero support is valid only in the bounded launch; one grip
             # is valid only until the second forepaw catches the edge.
             if planted!=(0 if t<HOP_GRIP else 1):raise ValueError("Invalid hop contact")
-        elif not 2<=planted<=4 or phase in ("ascend","pause","descend") and planted<3:
+        elif not 2<=planted<=4 or phase in ("ascend","pause","descend","topwalk") and planted<3:
             raise ValueError("Lost wall grip")
         encoded=r["png"]
         if not isinstance(encoded,str) or not 32<=len(encoded)<=400000:raise ValueError("Invalid image size")
         png=base64.b64decode(encoded,validate=True)
         if png[:16]!=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or len(png)<24 or struct.unpack(">II",png[16:24])!=(W,H):raise ValueError("Invalid image dimensions")
-        return Frame(req["id"],t,rise,phase,png,abs(t-D)<1e-7)
+        return Frame(req["id"],t,rise,phase,png,abs(t-D)<1e-7,dx)
 
     def step(self,now):
         s=self.active
@@ -145,7 +218,7 @@ class EdgeClimber:
             # across a long renderer stall.
             elapsed=now-s.started
             index=max(round(frame.t/FRAME)+1,min(round(frame.t/FRAME)+3,math.floor(elapsed/FRAME)+1))
-            self._request(now,min(duration(s.cycles),index*FRAME))
+            self._request(now,min(self.scene_duration(),index*FRAME))
         return frame
 
     def cancel(self,now,w=None):
@@ -157,5 +230,10 @@ class EdgeClimber:
             else:w.snap_ground()
 
     def finish(self,now,w):
+        s=self.active
         self.cancel(now)
-        w.snap_ground();self.due=now+120;w.next_explore=now+35
+        if s and s.style=="ledge":
+            w.x=s.x+s.side*303;w.y=s.destination.top
+            w.support=w.last_surface=s.destination;w.flight=None
+        else:w.snap_ground()
+        self.due=now+120;w.next_explore=now+35

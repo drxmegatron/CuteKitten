@@ -7,13 +7,13 @@ const {KEYS,REST,footTrack,solveTwoBone}=require('./ik_motion.cjs');
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const STRIDE=28,CYCLE=.82,MAX_CYCLES=12;
 const ORDER=[8,4,0,12];
-function climbingPose(t,cycles=8){
- if(!Number.isInteger(cycles)||cycles<1||cycles>MAX_CYCLES||!Number.isFinite(t))throw new RangeError('invalid climb time');
+function climbingPose(t,cycles=8,stride=STRIDE){
+ if(!Number.isInteger(cycles)||cycles<1||cycles>MAX_CYCLES||!Number.isFinite(t)||!Number.isFinite(stride)||stride<23-1e-8||stride>33+1e-8)throw new RangeError('invalid climb time');
  const duration=cycles*CYCLE,time=clamp(t,0,duration);
  // Time-warp the global clock only near the ends, not between strides.
  const edge=.16,ease=x=>x*x*(2*edge-x)/(edge*edge);
  const clock=time<edge?ease(time):time>duration-edge?duration-ease(duration-time):time;
- const progress=clock/CYCLE,travel=STRIDE*progress;
+ const progress=clock/CYCLE,travel=stride*progress;
  const m=clipPose('idle',0,5)[0];
  // A slightly flexed posture near the wall, no scaling or change of head art.
  m.hip+=10;m.sy+=12;m.armFlex=0;
@@ -21,7 +21,7 @@ function climbingPose(t,cycles=8){
  const feet={},chains={},paws={};
  for(const k of KEYS){
   const r=REST[k],offset=.035+ORDER.indexOf(k)*.235,swings=[];
-  for(let i=0;i<cycles;i++)swings.push([i+offset,i+offset+.19,r.paw[0]+(i+1)*STRIDE]);
+  for(let i=0;i<cycles;i++)swings.push([i+offset,i+offset+.19,r.paw[0]+(i+1)*stride]);
   const f=footTrack(progress,r.paw[0],swings,9);
   const fx=f.x-travel,fy=r.paw[1]-f.lift;
   const root=[r.root[0],k%8===4?m.hip+3:m.sy],target=[fx+r.distal[0],fy+r.distal[1]];

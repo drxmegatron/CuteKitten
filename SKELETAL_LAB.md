@@ -520,3 +520,31 @@ paws in the corresponding time windows. Clearance, cancellation, PNG
 bounds, original artwork, head tracking, and all wall gait behavior are
 preserved. This models a small ballistic displacement with IK, not a
 rigid-body force/contact solver or automatic wall-top transfer.
+
+### Stage 15.4 — Experimental window-top transfer
+
+With desktop physics and climbing enabled, type `climb window`,
+`climb window right` (facing right into a left window side), or
+`climb window left` (facing left into a right window side). The pet menu
+also offers **Climb onto window top (experimental)**. This is an explicit
+request only; autonomous screen-edge behavior is unchanged.
+
+The controller selects a clear, floor-adjacent visible window whose top is
+reachable by 3–12 calibrated strides (approximately 231–421 px above the
+taskbar floor). It walks to the side, uses the original step mount, ascends
+to the lip, hooks forepaws over it, repositions hind paws, pulls up, and
+walks forward until the complete ordinary overlay fits on the actual
+visible window surface. The original idle frame is restored at the exact
+landing coordinates; ordinary physics owns the window support again.
+The crest has calibrated cubic body control points and independently
+tracked foot contacts; the landing walk keeps at least three paws planted.
+The worker pairs every PNG with validated horizontal and vertical offsets.
+The target must remain geometrically unchanged and unoccluded; if it moves,
+closes or is obstructed, the climb cancels and uses normal falling physics.
+Only anonymous window rectangles are read; no window is moved or clicked.
+
+This is a deliberately conservative, kinematic first window-side climb.
+Floating windows, obscured/narrow ledges, high windows, icon climbing,
+automatic window climbing, and a physical friction/force solver are not
+included. The original artwork, ordinary head tracking, step climb and
+jump-and-grip climb are unchanged.

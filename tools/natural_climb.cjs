@@ -34,8 +34,8 @@ function solve(m,pose,feet){
  }
  return {m,...pose,feet,error,planted:KEYS.filter(k=>feet[k].contact).length};
 }
-function wallPose(t,cycles){
- const p=climbingPose(t,cycles),phase=p.travel/28;
+function wallPose(t,cycles,stride=STRIDE){
+ const p=climbingPose(t,cycles,stride),phase=p.travel/stride;
  const swing=Math.sin(phase*2*Math.PI), sway=Math.sin(phase*2*Math.PI+.8);
  // Front feet are above the shoulders, and the hind feet tuck below the hips.
  // Retain the existing world anchor schedule (offset independent of time).
@@ -140,4 +140,4 @@ function hopPose(t,cycles){
  }
  return {...solve(p.m,pose,feet),rise:0,hopLift:lift};
 }
-module.exports={mountPose,hopPose,wallPose,MOUNT,PAUSE,S,world,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP,HOP_HEIGHT};
+module.exports={solve,mountPose,hopPose,wallPose,MOUNT,PAUSE,S,world,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP,HOP_HEIGHT};
