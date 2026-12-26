@@ -422,8 +422,8 @@ fall physics. Missing Node/canvas disables climbing without disabling
 normal movement. Climbing is off by default and uses the existing
 Node setup; no new art or dependencies.
 
-This is a stylized side-view screen-edge motion, not a physical
-four-footed mount or a complete window-top transfer. Real window-side
+The original Stage 15 was a stylized side-view screen-edge motion
+(later refined in Stage 15.1 below), not a complete window-top transfer. Real window-side
 climbing, cresting/landing on a window, icon discovery and balancing
 remain separate stages. Native Windows ARM64 visual/performance
 testing is still required.
@@ -459,3 +459,17 @@ for up to six seconds, then review and send the transcript. The mic is
 not always-on. The worker transcribes a temporary WAV locally and
 deletes it and the transcript on completion or cancellation. No speech
 training or native microphone testing is performed by CI.
+
+## Stage 15.1 — Natural screen-edge climbing
+
+The edge climb now approaches on the floor, crouches, reaches the edge
+with the forepaws and uses a hind-leg push before the climbing gait.
+World-space paw targets stay fixed during stance; inverse kinematics
+articulates the calibrated limbs, with paw swing arcs, a leaned body,
+and subtle shoulder/hip weight shifts. The descent reverses the mount,
+and the original idle endpoints and head pose parameters remain intact.
+The mount lasts 2.55 seconds; the bounded ascent height is unchanged.
+This is contact-constrained kinematic motion, not rigid-body force or
+friction simulation. Real window-side climbing and cresting remain
+separate tasks. Tests cover contact continuity, joint lengths, support,
+phase seams and original-art PNG bounds.

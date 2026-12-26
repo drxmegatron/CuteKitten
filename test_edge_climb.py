@@ -52,6 +52,11 @@ class ClimbTests(unittest.TestCase):
         worker.auto=True;worker.error={"rise":20}
         with self.assertRaises(ValueError):c.step(.2)
         c.cancel(.2,w);self.assertTrue(worker.closed);self.assertEqual(w.support.id,0)
+    def test_mount_requires_at_least_one_planted_paw(self):
+        w,c,worker=self.fixture()
+        worker.error={"planted":0}
+        with self.assertRaisesRegex(ValueError,"Lost wall grip"):c.step(.1)
+        c.cancel(.1,w)
     def test_cancellation_releases_to_existing_fall(self):
         w,c,worker=self.fixture()
         c.active.rise=60;w.y=w.ground.top-60
@@ -69,7 +74,7 @@ class ClimbTests(unittest.TestCase):
         if not available and os.getenv("LIVE_RIG_REQUIRED")!="1":self.skipTest("Optional canvas not installed")
         w=RigWorker(["node",str(WORKER)])
         try:
-            for i,t in enumerate([0,1.05,2.5,duration(3)]):
+            for i,t in enumerate([0,MOUNT/2,MOUNT+CYCLE/2,duration(3)]):
                 w.submit(dict(op="climb",id=i,cycles=3,t=t))
                 end=time.monotonic()+6
                 while time.monotonic()<end:

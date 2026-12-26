@@ -35,6 +35,7 @@ on:
       - 'test_intelligent_explore.py'
       - 'test_exploration.py'
       - 'tools/climb_pose.cjs'
+      - 'tools/natural_climb.cjs'
       - 'edge_climb.py'
       - 'test_edge_climb.py'
       - 'tools/edge_climb_worker.cjs'

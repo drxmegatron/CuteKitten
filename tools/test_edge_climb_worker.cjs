@@ -41,3 +41,42 @@ test('real PNG worker preserves original idle endpoints and all sampled mount an
   }
  }
 });
+test('mount reaches with front paws before hind push and preserves planted contacts and joint lengths',()=>{
+ const {mountPose,wallPose}=require('./natural_climb.cjs');
+ const {KEYS,REST}=require('./ik_motion.cjs');
+ const base=require('./full.js').clipPose('idle',0,5)[0];
+ const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ const check=p=>{
+  assert(p.error<1e-6);assert(p.planted>=1);
+  for(const k of ['x','y','r','shut','gaze','view','yawn','tongue','ear'])assert.deepEqual(p.m[k],base[k]);
+  for(const k of KEYS){
+   const l=p.m.ikLegs[k],r=REST[k];
+   assert(Math.abs(distance(l.root,l.knee)-r.lengths[0])<1e-6);
+   assert(Math.abs(distance(l.knee,l.wrist)-r.lengths[1])<1e-6);
+  }
+ };
+ for(const cycles of [3,6,8]){
+  let prior=null,reached=false,pushed=false;
+  for(let i=0;i<=1020;i++){
+   const p=mountPose(MOUNT*i/1020,cycles);check(p);
+   const front= [0,8].some(k=>p.feet[k].surface==='wall'&&p.feet[k].contact);
+   const hindGround=[4,12].every(k=>p.feet[k].surface==='ground'&&p.feet[k].contact);
+   if(front&&hindGround)reached=true;
+   if(reached&&[4,12].some(k=>p.feet[k].surface==='wall'&&p.feet[k].contact))pushed=true;
+   if(prior)for(const k of KEYS){
+    const a=prior.feet[k],b=p.feet[k];if(a.contact&&b.contact)assert(distance(a.p,b.p)<1e-7);
+   }prior=p;
+  }
+  assert(reached&&pushed);assert.equal(prior.planted,4);
+  let angleMin=Infinity,angleMax=-Infinity;prior=null;
+  for(let i=0;i<=cycles*240;i++){
+   const p=wallPose(cycles*CYCLE*i/(cycles*240),cycles);check(p);
+   angleMin=Math.min(angleMin,p.angle);angleMax=Math.max(angleMax,p.angle);
+   if(prior)for(const k of KEYS){
+    const a=prior.feet[k],b=p.feet[k];
+    if(a.contact&&b.contact)assert(distance([a.p[0],a.p[1]-prior.rise],[b.p[0],b.p[1]-p.rise])<1e-7);
+   }prior=p;
+  }
+  assert(angleMax-angleMin>.08);
+ }
+});
