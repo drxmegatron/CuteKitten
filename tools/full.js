@@ -41,7 +41,10 @@ function plume(a,hy,low,rig){
  
  const L=(x,y,w=0)=>{
  let h=low*ease((-x-94-y*.77)/42);
- return [x+h*y*.68+(1-.82*h)*(w*sw+w*w*(tip-sw)),hy+y+h*(-.82*(x+99)-.46*y)+w*lift*(1-h*.65)]
+ const X=x+h*y*.68+(1-.82*h)*(w*sw+w*w*(tip-sw)),Y=y+h*(-.82*(x+99)-.46*y)+w*lift*(1-h*.65);
+ if(!rig?.climbTail)return [X,hy+y+h*(-.82*(x+99)-.46*y)+w*lift*(1-h*.65)];
+ const bend=(rig?.climbTail||0)*ease(Math.hypot(x+99,y+25)/92);
+ return [-99+(X+99)*cos(bend)-(Y+25)*sin(bend),hy-25+(X+99)*sin(bend)+(Y+25)*cos(bend)]
  };
  const boundary=' C'+L(-73,-37)+' '+L(-79,-34)+' '+L(-91,-39)
  +' C'+L(-117,-50,.18)+' '+L(-115,-89,.45)+' '+L(-99,-96,.79)
@@ -284,7 +287,8 @@ function pawAt(m,k){
 
 function cat(sheet,m){
  const {u,a,pts,cycle,down,nap,tuck,walk,reach,lift}=m;
- let h=-56,hy=m.hip, s=58,sy=m.sy;
+ const ch=m.rigBody?.climbHip||0,cs=m.rigBody?.climbShoulder||0;
+ let h=-56+ch,hy=m.hip, s=58+cs,sy=m.sy;
  let back=hy-37,withers=sy-45;
 
  const tail=plume(a,hy,m.tailDown,m.rigBody);
@@ -292,9 +296,9 @@ function cat(sheet,m){
  const ribs=m.rigBody?.ribExpansion||0, belly=m.rigBody?.bellyExpansion||0;
  const torso='M-54 '+back+tail.boundary
  +' C-90 '+(hy+27)+' -76 '+(hy+43+6*nap)+' -38 '+(hy+45+nap+1.5*nap*m.breath+belly*.75)
- +' C10 '+(hy+46+1*nap+15*reach+1.8*nap*m.breath+spine*.45+belly*.6+ribs*.65)+' 18 '+(sy+47-25*down+11*nap+2.15*nap*m.breath+spine*.45+ribs)+' 67 '+(sy+36-17*down+6*nap+ribs*.20)
- +' C113 '+(sy+29-5*down)+' 113 '+(sy-69)+' 56 '+(withers-11)
- +' C16 '+(withers+10-15*reach+spine-ribs*.24)+' -20 '+(back+spine-belly*.10)+' -54 '+back+'Z';
+ +' C'+(10+ch*.5)+' '+(hy+46+1*nap+15*reach+1.8*nap*m.breath+spine*.45+belly*.6+ribs*.65)+' '+(18+cs*.5)+' '+(sy+47-25*down+11*nap+2.15*nap*m.breath+spine*.45+ribs)+' '+(67+cs)+' '+(sy+36-17*down+6*nap+ribs*.20)
+ +' C'+(113+cs)+' '+(sy+29-5*down)+' '+(113+cs)+' '+(sy-69)+' '+(56+cs)+' '+(withers-11)
+ +' C'+(16+cs*.5)+' '+(withers+10-15*reach+spine-ribs*.24)+' -20 '+(back+spine-belly*.10)+' -54 '+back+'Z';
  let coat=lin(0,back,0,-6,'#d4e0f3','#c2d1e9','#aebfdc','#91a7ce');
  let paths=[];
  for(let k of [0,4,8,12]){
@@ -410,11 +414,25 @@ function cat(sheet,m){
  }
 
 
- chest(m.x,m.y-5*nap,m.r*.36,a,down*.76+.24*m.rest,ribs);
+ const headLift=m.rigBody?.climbHead||0,neckShift=m.rigBody?.climbNeck||0;
+ chest(m.x+cs-neckShift*.90,m.y+neckShift-5*nap,m.r*.36+headLift*.7,a,down*.76+.24*m.rest,ribs);
+ // During a climb the near foreleg passes across the bib, not behind it.
+ // The existing paw, fur, outline and calibrated joints are reused.
+ if(m.rigBody?.climbArm){
+  const l=paths[2];g.save();g.globalAlpha=m.rigBody.climbArm;
+  const {ax,ay,ex,ey,wx,wy,fx,fy}=l;
+  const elbow=[ex,ey],wrist=[wx,wy],mid=[(ex+wx)/2,(ey+wy)/2];
+  const arm='M'+[ax,ay]+' Q'+elbow+' '+mid+' Q'+wrist+' '+[fx,fy];
+  path(arm,null,ink,29);path(arm,null,coat,26);
+  const tip='M'+[mix(wx,fx,.45),mix(wy,fy,.45)]+' L'+[fx,fy];
+  path(tip,null,lin(0,fy-16,0,fy+10,'#fff','#e4e7f2'),23);
+  path(l.pawD,lin(0,fy-15,0,fy+10,'#fff','#e1e4ee'),ink,1.5);
+  toes(l);g.restore();
+ }
  if(m.view!==undefined && m.view<.91){
   const z=m.view, xx=m.x-12*(1-z)+52*z, yy=m.y+(m.frontSleep?5:0);
   frontFace(sheet,xx,yy,m.r*(.35+.65*z),m.shut,z,m.gaze?.[0]||0,m.gaze?.[1]||0,m.ear||0,m.frontSleep?.92:1,m.yawn||0,m.tongue||0);
- }else face(sheet,m.x,m.y,m.r,m.shut,m.yawn,m.tongue,m.gaze||null,m.ear||0)
+ }else face(sheet,m.x+cs-neckShift*.90,m.y+neckShift,m.r+headLift,m.shut,m.yawn,m.tongue,m.gaze||null,m.ear||0)
  // During a face wash the connected foreleg passes in front of the cheek.
  if(m.foregroundPaw){
   const l=paths[2],{ax,ay,ex,ey,fx,fy,wx,wy}=l;

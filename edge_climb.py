@@ -109,7 +109,7 @@ class EdgeClimber:
         if phase!=expected or abs(rise-expected_rise(t,s.cycles))>1e-5:
             raise ValueError("Invalid climb phase displacement")
         if phase=="ascend" and rise+1e-6<s.rise or phase=="descend" and rise>s.rise+1e-6:raise ValueError("Wrong climb direction")
-        if type(r["planted"]) is not int or not 1<=r["planted"]<=4 or phase in ("ascend","pause","descend") and r["planted"]<3:raise ValueError("Lost wall grip")
+        if type(r["planted"]) is not int or not 2<=r["planted"]<=4 or phase in ("ascend","pause","descend") and r["planted"]<3:raise ValueError("Lost wall grip")
         encoded=r["png"]
         if not isinstance(encoded,str) or not 32<=len(encoded)<=400000:raise ValueError("Invalid image size")
         png=base64.b64decode(encoded,validate=True)

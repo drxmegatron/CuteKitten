@@ -25,6 +25,7 @@ test('mount seams preserve body angle, native head transform, and limb targets',
    const a=sample(t-eps,cycles),b=sample(t+eps,cycles);
    for(const k of ['x','y','angle','rise'])assert(Math.abs(a[k]-b[k])<1e-4);
    for(const k of ['x','y','r','hip','sy'])assert(Math.abs(a.m[k]-b.m[k])<1e-4);
+   for(const k of Object.keys(a.m.rigBody))assert(Math.abs(a.m.rigBody[k]-b.m.rigBody[k])<1e-4);
    for(const k of [0,4,8,12])assert(Math.hypot(a.m.paws[k][0]-b.m.paws[k][0],a.m.paws[k][1]-b.m.paws[k][1])<1e-4);
   }
  }
@@ -47,7 +48,7 @@ test('mount reaches with front paws before hind push and preserves planted conta
  const base=require('./full.js').clipPose('idle',0,5)[0];
  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
  const check=p=>{
-  assert(p.error<1e-6);assert(p.planted>=1);
+  assert(p.error<1e-6);assert(p.planted>=2);
   for(const k of ['x','y','r','shut','gaze','view','yawn','tongue','ear'])assert.deepEqual(p.m[k],base[k]);
   for(const k of KEYS){
    const l=p.m.ikLegs[k],r=REST[k];
@@ -79,4 +80,26 @@ test('mount reaches with front paws before hind push and preserves planted conta
   }
   assert(angleMax-angleMin>.08);
  }
+});
+
+test('anatomical climb reaches above shoulders, articulates pelvis and neck independently, and relaxes the tail',()=>{
+ const {wallPose,mountPose,world}=require('./natural_climb.cjs');
+ const base=require('./full.js').clipPose('idle',0,5)[0];
+ const start=mountPose(0,6);
+ for(const key of ['climbArm','climbHead','climbNeck','climbTail','climbHip','climbShoulder'])assert(start.m.rigBody[key]===0);
+ let shoulder=[],hip=[],spine=[],tail=[],reach=[];
+ for(let i=0;i<=600;i++){
+  const p=wallPose(6*CYCLE*i/600,6),b=p.m.rigBody;
+  shoulder.push(b.climbShoulder);hip.push(b.climbHip);spine.push(b.spine);tail.push(b.climbTail);
+  assert(b.climbHead>.3&&b.climbHead<.5);assert.equal(b.climbNeck,13);
+  assert.equal(p.m.r,base.r); // Native head motion data has not been edited.
+  for(const k of [0,8]){
+   const root=world(p.m.ikLegs[k].root,p);
+   reach.push(root[1]-p.feet[k].p[1]);assert(root[1]-p.feet[k].p[1]>14);
+  }
+ }
+ const span=a=>Math.max(...a)-Math.min(...a);
+ assert(span(shoulder)>7&&span(hip)>5&&span(spine)>10);
+ assert(Math.max(...tail)<-.4&&span(tail)>.08);
+ assert(span(reach)>14);
 });

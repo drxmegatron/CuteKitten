@@ -473,3 +473,16 @@ This is contact-constrained kinematic motion, not rigid-body force or
 friction simulation. Real window-side climbing and cresting remain
 separate tasks. Tests cover contact continuity, joint lengths, support,
 phase seams and original-art PNG bounds.
+
+## Stage 15.2 — Anatomical screen-edge climb
+The same artwork is articulated using the supplied wall-climb storyboard
+as a motion reference. Front paw anchors now sit higher than the shoulders;
+the pelvis and shoulders move independently, the spine extends/contracts,
+the neck has a climb-only counter-rotation, and the original tail contour
+and markings bend toward gravity during the wall hold. The near forearm
+uses the existing rig/palette and passes in front of the bib. Retime the
+mount so at least two paws are in contact at all times (three on the wall
+gait); the original idle endpoints, dimensions, ascent height, and ordinary
+head animation are unchanged. No replacement images or motion packs.
+This remains a stylized kinematic simulation; jumping, physical friction,
+slips and window cresting are future work.

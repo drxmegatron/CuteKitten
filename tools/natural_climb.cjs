@@ -2,7 +2,7 @@
  * World contact positions are expressed in overlay pixels before root ascent. */
 'use strict';
 const {clipPose}=require('./full.js');
-const {climbingPose,CYCLE}=require('./climb_pose.cjs');
+const {climbingPose,CYCLE,STRIDE}=require('./climb_pose.cjs');
 const {KEYS,REST,solveTwoBone}=require('./ik_motion.cjs');
 const S=.58,W=304,H=240,MOUNT=2.55,PAUSE=.45;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -25,7 +25,7 @@ function solve(m,pose,feet){
  let error=0;
  for(const k of KEYS){
   const r=REST[k],f=feet[k],p=local(f.p,pose),roll=f.angle-pose.angle;
-  const d=rot(r.distal,roll),root=[r.root[0],rear(k)?m.hip+3:m.sy],target=[p[0]+d[0],p[1]+d[1]];
+  const d=rot(r.distal,roll),root=[r.root[0]+(rear(k)?m.rigBody?.climbHip||0:m.rigBody?.climbShoulder||0),rear(k)?m.hip+3:m.sy],target=[p[0]+d[0],p[1]+d[1]];
   const c=solveTwoBone(root,target,...r.lengths,r.bend);
   error=Math.max(error,c.reachError);
   m.paws[k]=[...p,roll];m.ikLegs[k]={root,knee:c.knee,wrist:c.wrist,target,reachError:c.reachError,contact:!!f.contact};
@@ -35,9 +35,19 @@ function solve(m,pose,feet){
 function wallPose(t,cycles){
  const p=climbingPose(t,cycles),phase=p.travel/28;
  const swing=Math.sin(phase*2*Math.PI), sway=Math.sin(phase*2*Math.PI+.8);
+ // Front feet are above the shoulders, and the hind feet tuck below the hips.
+ // Retain the existing world anchor schedule (offset independent of time).
+ const extension=Math.sin(phase*2*Math.PI-.6)+Math.sin(.6);
  const delta=.23+.055*swing,pose=bodyAt(delta,-1.2*(1-Math.cos(phase*2*Math.PI)));
- const m=p.m;m.hip+=2.5*sway-2.5*Math.sin(.8);m.sy-=2.4*sway-2.4*Math.sin(.8);
- const feet={};for(const k of KEYS){const f=p.feet[k];feet[k]={p:world([f.x,f.y],wall),angle:wall.angle,contact:f.contact,surface:'wall'};}
+ const m=p.m;m.hip+=4.5*(sway-Math.sin(.8));m.sy-=3.5*(sway-Math.sin(.8));
+ m.rigBody.spine=6*extension;
+ m.rigBody.climbShoulder=5+4*extension;
+ m.rigBody.climbHip=-3*extension;
+ m.rigBody.climbTail=-.48+.045*Math.sin(phase*2*Math.PI-.8);
+ m.rigBody.climbHead=.39+.025*swing;
+ m.rigBody.climbNeck=13;
+ m.rigBody.climbArm=1;
+ const feet={};for(const k of KEYS){const f=p.feet[k];feet[k]={p:world([f.x+(rear(k)?16:47),f.y],wall),angle:wall.angle,contact:f.contact,surface:'wall'};}
  return {...solve(m,pose,feet),rise:p.travel*S};
 }
 function track(t,initial,swings){
@@ -62,15 +72,18 @@ function mountPose(t,cycles){
  const m=base(),progress=smooth(t/MOUNT),crouch=smooth(t/.24)*(1-smooth((t-1.12)/.46));
  m.hip+=12*crouch+(terminal.m.hip-base().hip)*progress;
  m.sy+=15*crouch+(terminal.m.sy-base().sy)*progress;
- m.rigBody={};for(const k of ['tailBase','tailTip','tailLift'])m.rigBody[k]=progress*(terminal.m.rigBody[k]??0)+Math.sin(Math.PI*progress)*(k==='tailLift'?8:k==='tailTip'?7:-4);
+ m.rigBody={};for(const k of ['tailBase','tailTip','tailLift','spine','climbShoulder','climbHip','climbTail','climbHead','climbNeck','climbArm'])m.rigBody[k]=progress*(terminal.m.rigBody[k]??0)+Math.sin(Math.PI*progress)*(k==='tailLift'?8:k==='tailTip'?7:k==='tailBase'?-4:0);
+ m.rigBody.climbTail=(terminal.m.rigBody.climbTail||0)*smooth((t-2.05)/.50);
+ m.rigBody.climbArm=smooth((t-1.03)/.7);
+ m.rigBody.climbNeck=terminal.m.rigBody.climbNeck*smooth((t-1.15)/1.4);
  const feet={};
  for(const k of KEYS){
   const i=KEYS.indexOf(k),o=[0,.19,.19,0][i],swings=[[o,.18+o,groundFoot(k,24.5),5],[.40+o,.58+o,groundFoot(k,49),5]];
   const f=terminal.feet[k];
-  if(rear(k))swings.push([k===4?1.60:1.75,k===4?2.16:2.43,f,8]);
+  if(rear(k))swings.push([k===4?1.60:1.75,k===4?2.14:2.24,f,8]);
   else {const intermediate={p:[f.p[0],k===0?128:137],angle:wall.angle,surface:'wall'};
     swings.push([k===0?.87:1.01,k===0?1.45:1.58,intermediate,5]);
-    swings.push([k===0?1.70:2.04,k===0?2.04:2.38,f,8]);}
+    swings.push([k===0?2.24:2.14,k===0?2.52:2.40,f,8]);}
   feet[k]=track(t,groundFoot(k),swings);
  }
  return {...solve(m,pose,feet),rise:0};

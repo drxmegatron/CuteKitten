@@ -52,9 +52,9 @@ class ClimbTests(unittest.TestCase):
         worker.auto=True;worker.error={"rise":20}
         with self.assertRaises(ValueError):c.step(.2)
         c.cancel(.2,w);self.assertTrue(worker.closed);self.assertEqual(w.support.id,0)
-    def test_mount_requires_at_least_one_planted_paw(self):
+    def test_mount_requires_at_least_two_planted_paws(self):
         w,c,worker=self.fixture()
-        worker.error={"planted":0}
+        worker.error={"planted":1}
         with self.assertRaisesRegex(ValueError,"Lost wall grip"):c.step(.1)
         c.cancel(.1,w)
     def test_cancellation_releases_to_existing_fall(self):
