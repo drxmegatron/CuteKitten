@@ -127,3 +127,21 @@ test('hind paws brace during forepaw reach and push into a controlled tuck',()=>
  assert(minTuck>.18,'hind hock must not collapse through its hip during tuck');
  assert.equal(mountPose(MOUNT,6).m.rigBody.mountHind,0);
 });
+test('wall hind knees stay tucked up with room to extend for each push',()=>{
+ const {wallPose,world}=require('./natural_climb.cjs');
+ const {REST}=require('./ik_motion.cjs');
+ for(const cycles of [3,6,8]){
+  const ranges={4:[1,0],12:[1,0]};
+  for(let i=0;i<=cycles*240;i++){
+   const p=wallPose(cycles*CYCLE*i/(cycles*240),cycles);
+   for(const k of [4,12]){
+    const j=p.m.ikLegs[k],hip=world(j.root,p),knee=world(j.knee,p);
+    const extension=Math.hypot(j.wrist[0]-j.root[0],j.wrist[1]-j.root[1])/(REST[k].lengths[0]+REST[k].lengths[1]);
+    assert(extension>.46&&extension<.73,'hind leg should stay flexed, not stand straight');
+    assert(hip[1]-knee[1]>16,'hind knee should remain above hip in wall space');
+    ranges[k][0]=Math.min(ranges[k][0],extension);ranges[k][1]=Math.max(ranges[k][1],extension);
+   }
+  }
+  for(const k of [4,12])assert(ranges[k][1]-ranges[k][0]>.15,'leg must still extend during push');
+ }
+});

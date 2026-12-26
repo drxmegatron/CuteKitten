@@ -496,3 +496,11 @@ paw-cuff articulation follow the same existing hip, knee, hock and paw
 landmarks and fade back to the unchanged Stage 15.2 wall gait. All original
 art files, head parameters, timing, rise, joint lengths and support rules
 are preserved. This is still a kinematic push/tuck, not a force simulation.
+
+### Stage 15.3b — Tucked wall-climbing stance
+Once the hind paws have pushed off the floor, the pelvis moves closer to
+the wall and rear wall anchors are calibrated slightly higher. The hind
+knees remain flexed toward the belly, with extension available during
+each push. The adjustment enters after the existing floor brace and
+preserves wall footholds, joint lengths, ascent height, gait timing,
+forepaw motion, head tracking and source artwork.

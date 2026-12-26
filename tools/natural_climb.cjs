@@ -5,6 +5,7 @@ const {clipPose}=require('./full.js');
 const {climbingPose,CYCLE,STRIDE}=require('./climb_pose.cjs');
 const {KEYS,REST,solveTwoBone}=require('./ik_motion.cjs');
 const S=.58,W=304,H=240,MOUNT=2.55,PAUSE=.45;
+const WALL_HIND_FLEX=15, WALL_HIND_REACH=24;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
 const mix=(a,b,u)=>a+(b-a)*u;
@@ -39,7 +40,7 @@ function wallPose(t,cycles){
  // Retain the existing world anchor schedule (offset independent of time).
  const extension=Math.sin(phase*2*Math.PI-.6)+Math.sin(.6);
  const delta=.23+.055*swing,pose=bodyAt(delta,-1.2*(1-Math.cos(phase*2*Math.PI)));
- const m=p.m;m.hip+=4.5*(sway-Math.sin(.8));m.sy-=3.5*(sway-Math.sin(.8));
+ const m=p.m;m.hip+=WALL_HIND_FLEX+4.5*(sway-Math.sin(.8));m.sy-=3.5*(sway-Math.sin(.8));
  m.rigBody.spine=6*extension;
  m.rigBody.climbShoulder=5+4*extension;
  m.rigBody.climbHip=-3*extension;
@@ -48,7 +49,7 @@ function wallPose(t,cycles){
  m.rigBody.climbNeck=13;
  m.rigBody.climbArm=1;
  m.rigBody.mountHind=0;
- const feet={};for(const k of KEYS){const f=p.feet[k];feet[k]={p:world([f.x+(rear(k)?16:47),f.y],wall),angle:wall.angle,contact:f.contact,surface:'wall'};}
+ const feet={};for(const k of KEYS){const f=p.feet[k];feet[k]={p:world([f.x+(rear(k)?WALL_HIND_REACH:47),f.y],wall),angle:wall.angle,contact:f.contact,surface:'wall'};}
  return {...solve(m,pose,feet),rise:p.travel*S};
 }
 function track(t,initial,swings){
@@ -77,7 +78,9 @@ function mountPose(t,cycles){
  const approach={x:201,y:235,angle:0},rearUp={x:270,y:210,angle:-Math.PI/4};
  let pose=t<=.84?interpolate(t,0,.84,ground,approach):t<=1.58?interpolate(t,.84,1.58,approach,rearUp):interpolate(t,1.58,MOUNT,rearUp,last);
  const m=base(),progress=smooth(t/MOUNT),crouch=smooth(t/.24)*(1-smooth((t-1.12)/.46));
- m.hip+=12*crouch+(terminal.m.hip-base().hip)*progress;
+ m.hip+=12*crouch+(terminal.m.hip-base().hip-WALL_HIND_FLEX)*progress;
+ // The pelvis approaches the wall only after the floor-braced push.
+ m.hip+=WALL_HIND_FLEX*smooth((t-1.92)/(MOUNT-1.92));
  m.sy+=15*crouch+(terminal.m.sy-base().sy)*progress;
  m.rigBody={};for(const k of ['tailBase','tailTip','tailLift','spine','climbShoulder','climbHip','climbTail','climbHead','climbNeck','climbArm'])m.rigBody[k]=progress*(terminal.m.rigBody[k]??0)+Math.sin(Math.PI*progress)*(k==='tailLift'?8:k==='tailTip'?7:k==='tailBase'?-4:0);
  m.rigBody.climbTail=(terminal.m.rigBody.climbTail||0)*smooth((t-2.05)/.50);
