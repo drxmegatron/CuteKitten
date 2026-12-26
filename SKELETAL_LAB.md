@@ -443,3 +443,19 @@ Snapdragon ARM64 microphone quality and recognizer availability have not
 yet been verified; Windows CI checks the script syntax and mocked inputs
 without accessing a microphone. This feature recognizes speech; it does
 not produce spoken replies.
+
+### Optional Whisper upgrade
+
+For more robust English transcription, install `sounddevice==0.5.5` using
+the same Python interpreter as Cute Kitten. Download an ARM64 CPU
+whisper.cpp release from its official GitHub releases page, extract all
+files to `tools/whisper/` (a `Release/` subfolder is supported), and place
+`ggml-base.en.bin` from the official whisper.cpp model repository directly
+in `tools/whisper/`. `ggml-small.en.bin` is also supported and preferred
+if present. No downloads occur automatically. The Speak button uses
+Whisper when both files and sounddevice are present; otherwise it uses
+Windows speech recognition. Wait for the Listening indicator, speak
+for up to six seconds, then review and send the transcript. The mic is
+not always-on. The worker transcribes a temporary WAV locally and
+deletes it and the transcript on completion or cancellation. No speech
+training or native microphone testing is performed by CI.

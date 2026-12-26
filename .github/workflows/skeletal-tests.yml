@@ -17,6 +17,8 @@ on:
       - 'lifelike.py'
       - 'pet.py'
       - 'voice_input.py'
+      - 'whisper_input.py'
+      - 'test_whisper_input.py'
       - 'test_voice_input.py'
       - 'brain.py'
       - 'test_lifelike_runtime.py'

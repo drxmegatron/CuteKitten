@@ -31,7 +31,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 from brain import PetState, local_ai, valid_model, PET_NAME
-from voice_input import VoiceInput
+from whisper_input import PreferredVoiceInput
 
 KEY = "#ff00ff"
 H = SPRITE_HEIGHT + 54
@@ -107,7 +107,7 @@ class Pet:
         self.history = []
         self.results = queue.Queue()
         self.ai_busy = False
-        self.voice = VoiceInput()
+        self.voice = PreferredVoiceInput()
         self.voice_button = self.voice_hint = None
         self.closed = False
         self.last_geometry = None
@@ -949,7 +949,7 @@ class Pet:
         ttk.Button(row, text="Send", command=self.send).pack(side="right", padx=(8,0))
         self.voice_button = ttk.Button(row, text="Speak", command=self.toggle_voice)
         self.voice_button.pack(side="right", padx=(8,0))
-        self.voice_hint = tk.Label(p, text="Speak: offline English voice input; review before sending.", bg="#17253c", fg="#c0e2ff", wraplength=400, justify="left", font=("Segoe UI", 9))
+        self.voice_hint = tk.Label(p, text="Speak: local Whisper if installed; otherwise Windows speech.", bg="#17253c", fg="#c0e2ff", wraplength=400, justify="left", font=("Segoe UI", 9))
         self.voice_hint.pack(fill="x", padx=16, pady=(0,5))
         buttons = tk.Frame(p, bg="#17253c")
         buttons.pack(fill="x", padx=16, pady=(0,12))
@@ -985,6 +985,9 @@ class Pet:
             return
         result = self.voice.poll(now)
         if result is None:
+            progress = self.voice.progress()
+            if progress:
+                self.voice_status(progress)
             return
         if result.text:
             existing = self.entry.get()
