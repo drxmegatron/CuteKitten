@@ -1,5 +1,7 @@
 """Ginger desktop overlay. Python 3.11+; only standard library."""
 import ctypes
+import base64
+from lifelike import LifelikePlayer
 import traceback
 import sys
 from brain import DATA
@@ -56,6 +58,7 @@ class Pet:
         self.x = float(max(self.x0, self.x1-W-36))
         self.y = float(max(self.y0, self.y1-H))
         self.motion=Motion(time.monotonic())
+        self.lifelike=LifelikePlayer(time.monotonic())
         self.windows=Win32Windows()
         self.world=None
         self.air_action=None
@@ -203,6 +206,7 @@ class Pet:
         if style!="silver":
             try:self.coats.ensure()
             except Exception:return "Colour pack unavailable. Extract the complete update first."
+        self.interaction_id+=1
         self.state.data["coat"]=style
         self.image.cache_clear();self.eye_image.cache_clear()
         self.last_stamp=None;self.last_eye_stamp=None
@@ -275,7 +279,7 @@ class Pet:
                 and d["energy"]>=55 and d["fullness"]>=30 and now>=self.toy_due
                 and self.motion.clip=="idle" and 1.2<=now-self.motion.start<=8
                 and not self.motion.sequence and not self.motion.user_plan
-                and not self.motion.chase_end and self.route is None):
+                and not self.motion.chase_end and self.route is None and not getattr(getattr(self,"lifelike",None),"active",None)):
             self.toy_due=now+150
             self.start_toy(now)
         g=self.toy
@@ -305,6 +309,7 @@ class Pet:
 
     def desktop_command(self,cmd):
         if cmd in ("desktop on","desktop off"):
+            self.interaction_id+=1
             self.stop_toy()
             on=cmd.endswith("on")
             if on and not self.enable_desktop():
@@ -491,6 +496,7 @@ class Pet:
         self.prompt()
 
     def dock(self):
+        self.interaction_id+=1
         self.stop_toy()
         self.route=None
         self.x0,self.y0,self.x1,self.y1=rect_workarea(self.root)
@@ -550,6 +556,7 @@ class Pet:
         return "I'll "+", then ".join(actions)+"."
 
     def menu(self,event):
+        if self.lifelike.active:self.interaction_id+=1
         self.stop_toy()
         self.drag=None
         self.dragged=False
@@ -560,6 +567,9 @@ class Pet:
         self.popup=m=tk.Menu(self.root,tearoff=False)
         m.add_command(label="Kitten controls", command=self.show_controls)
         m.add_command(label="Resume roaming", command=self.resume)
+        m.add_command(label="Lifelike motion (experimental): "+("ON" if self.state.data.get("lifelike_motion") else "OFF"),
+                      command=lambda:self.say(self.lifelike_command("lifelike off" if self.state.data.get("lifelike_motion") else "lifelike on"),5,True))
+        m.add_command(label="Try lifelike routine",command=lambda:self.say(self.lifelike_command("lifelike demo"),5,True))
         m.add_separator()
         for label,key in [("Pet","pet"),("Feed","feed"),("Play with butterfly","play"),
                           ("Stretch","stretch"),("Sit","sit"),("Groom","groom"),("Yawn","yawn"),("Surprise me","surprise me"),("Study 25 min","study 25"),("Break","break"),("Run","run"),("Jump","jump"),("Wake up" if self.motion.sleeping else "Sleep","sleep")]:
@@ -645,6 +655,8 @@ class Pet:
 
     def command(self,text):
         cmd=normalize(text)
+        if cmd in ("lifelike on","lifelike off","lifelike demo"):
+            return self.lifelike_command(cmd)
         coat=self.coat_command(cmd)
         if coat is not None:return coat
         toy=self.toy_command(cmd)
@@ -755,7 +767,7 @@ class Pet:
         if self.controls is None or not self.controls.winfo_exists():
             return
         d=self.state.data
-        status="Playing with ball" if self.toy else self.motion.clip.title()
+        status="Playing with ball" if self.toy else ("Lifelike routine" if self.lifelike.active else self.motion.clip.title())
         if self.focus_end:
             status+="  /  Focus on"
         elif self.break_end:
@@ -924,6 +936,94 @@ class Pet:
             except Exception as exc:
                 self.results.put((msg, "Local AI unavailable. " + str(exc)[:180] + ". Check README. Pet still works offline.",False,is_plan,token))
         threading.Thread(target=worker, daemon=True).start()
+
+    def lifelike_command(self,cmd):
+        d=self.state.data
+        now=time.monotonic()
+        if cmd=="lifelike off":
+            d["lifelike_motion"]=False
+            self.lifelike.cancel(now)
+            self.lifelike.pack.close()
+            self.save()
+            self.prompt()
+            return "Lifelike motion off. Original animations restored."
+        if d.get("coat","silver")!="silver":
+            return "Lifelike motion is currently available for the original silver coat only."
+        try:
+            self.lifelike.pack.open()
+        except Exception:
+            return "Motion pack missing or invalid. Place CuteKitten_Stage10_Motion_Pack.zip beside pet.py."
+        d["lifelike_motion"]=True
+        if cmd=="lifelike demo":
+            self.interaction_id+=1
+            self.lifelike.cancel(now)
+            self.lifelike.demo=True
+        self.save()
+        self.prompt()
+        return "Lifelike routine queued for a safe idle moment." if cmd=="lifelike demo" else "Lifelike motion on."
+
+    def lifelike_tick(self,now,d,air,toy):
+        # Legacy behaviour is untouched by default; only ground-level silver
+        # idle sessions can opt in. Native flights, toy play, and user commands
+        # always take precedence over experimental story playback.
+        player=self.lifelike
+        eligible=(d.get("lifelike_motion",False) and d.get("coat","silver")=="silver"
+                  and d["roam"] and not d["quiet"] and not self.focus_end
+                  and self.drag is None and not self.dragged and not air and not toy
+                  and self.toy is None and self.toy_pending is None and self.route is None
+                  and self.motion.clip=="idle" and not self.motion.manual
+                  and not self.motion.sequence and not self.motion.queued
+                  and not self.motion.user_plan and not self.motion.chase_end
+                  and self.motion.reverse_from is None and not self.motion.investigating)
+        lo,hi=self.x0,self.x1-W
+        if self.world:
+            surface=self.world.support
+            eligible=eligible and surface is not None and surface.id==0 and not self.world.flight
+            if surface:
+                lo=max(lo,surface.lo-HALF);hi=min(hi,surface.hi-HALF)
+        else:
+            eligible=eligible and abs(self.y-(self.y1-H))<=1
+        if player.active and player.last_x is not None and abs(self.x-player.last_x)>1:
+            eligible=False
+        if not eligible:
+            if player.active:player.cancel(now)
+            return None
+        if not player.active and (not player.ready(now) or d["energy"]<30 or d["fullness"]<30):
+            return None
+        try:
+            if not player.active and not player.start(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id):
+                return None
+            frame=player.step(now,lo,hi,self.interaction_id)
+            if frame is None:return None
+            stamp=("lifelike_"+frame.mood,frame.index,frame.direction)
+            # Decode before moving the window; corrupt frame falls back cleanly.
+            if stamp!=self.last_stamp:
+                raw=player.pack.png(frame.mood,frame.index)
+                photo=tk.PhotoImage(master=self.root,data=base64.b64encode(raw),format="png")
+                if frame.direction<0:
+                    mirror=tk.PhotoImage(master=self.root)
+                    self.root.tk.call(str(mirror),"copy",str(photo),"-subsample",-1,1)
+                    photo=mirror
+                self.canvas.itemconfigure(self.sprite,image=photo)
+                self.photo=photo;self.last_stamp=stamp
+            self.x=frame.x
+            if self.world:self.world.x=self.x+HALF
+            self.motion.direction=frame.direction
+            self.motion.account(now,d);self.motion.last=now
+            if self.last_eye_stamp is not None:
+                self.canvas.itemconfigure(self.eye_sprite,state="hidden")
+                self.last_eye_stamp=None;self.eye_photo=None
+            if frame.done:
+                self.motion.enter("idle",now)
+                d["energy"]=max(0,d["energy"]-(2 if frame.mood=="relaxed" else 5))
+            self.bound(stamp);self.position()
+            return frame.delay
+        except Exception:
+            player.cancel(now);player.pack.close()
+            d["lifelike_motion"]=False
+            self.problem="Experimental motion pack unavailable; original animations restored."
+            self.last_stamp=None
+            return None
 
     @lru_cache(maxsize=30)
     def image(self,name,index,direction):
@@ -1114,7 +1214,7 @@ class Pet:
         if (self.toy is None and self.toy_pending is None and d.get("desktop_explore",True) and d["roam"] and not self.blocked()
                 and not d["quiet"] and d["energy"]>=45 and self.motion.clip=="idle"
                 and not self.motion.sequence and not self.motion.chase_end
-                and now>=w.next_explore):
+                and now>=w.next_explore and not getattr(getattr(self,"lifelike",None),"active",None)):
             w.next_explore=now+28
             targets=w.targets(include_ground=True)
             if targets:
@@ -1171,6 +1271,14 @@ class Pet:
             cursor=(px-self.x-W/2,0 if self.world and self.world.support else py-self.y-H+90)
         air=self.physics_tick(now,d)
         toy=None if air else self.toy_tick(now,d)
+        lifelike_delay=self.lifelike_tick(now,d,air,toy) if d.get("lifelike_motion",False) or getattr(getattr(self,"lifelike",None),"active",None) else None
+        if lifelike_delay is not None:
+            self.caption(now)
+            if now>=self.status_at:
+                self.refresh_status();self.update_controls();self.status_at=now+.5
+            if self.timer is None and not self.closed:
+                self.timer=self.root.after(max(5,math.ceil((now+lifelike_delay-time.monotonic())*1000)),self.tick)
+            return
         if air or toy:
             clip,i,delay=air or toy
         else:
@@ -1216,6 +1324,7 @@ class Pet:
             return
         self.closed=True
         self.coats.close()
+        self.lifelike.pack.close()
         self.stop_toy(reset_motion=False)
         self.save()
         if self.timer is not None:

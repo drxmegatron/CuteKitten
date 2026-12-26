@@ -107,3 +107,56 @@ node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_moti
 node tools/render_sequence_preview.cjs
 ffmpeg -framerate 30 -i sequence_preview_frames/%04d.png -c:v libx264 -pix_fmt yuv420p stage9.mp4
 ```
+
+## Stage 10: optional real-time desktop scheduling
+
+The Tkinter pet can now select a curious, playful or relaxed Stage 9 routine
+at runtime based on energy, hunger, affection and available ground space.
+The existing 304×240 sprite window and 0.58 artwork scale are preserved.
+Pre-rendered transparent 20 fps frames have paired root offsets; horizontal
+travel is applied to the native overlay rather than baked into a moving
+image inside a fixed window. Native physics, toy play, user interactions,
+quiet/focus mode and non-silver coats take priority. Only idle, ground-level
+poses are eligible, including the desktop-awareness ground surface. The
+existing scheduler does not advance underneath a playing sequence.
+The first and last cached frames are the exact approved idle PNG. A small
+random playback-rate variation and mood selection occur at runtime; this is
+not live joint solving or arbitrary action selection inside a story.
+
+### Local testing
+
+1. Close Ginger and switch to the experimental branch:
+   `git switch skeletal-lab` (if needed first `git fetch origin` and
+   `git switch --track origin/skeletal-lab`), then `git pull --ff-only`.
+2. Place `CuteKitten_Stage10_Motion_Pack.zip` beside `pet.py` (do not extract
+   the inner zip). The workflow produces this optional one-time cache,
+   available in its Stage 10 motion pack artifact. A separately supplied
+   copy of that exact filename also works.
+3. Run the usual Start_Pet.cmd. Right-click and choose **Try lifelike routine**
+   or turn on **Lifelike motion (experimental)** for autonomous movement.
+   The demo waits for an eligible idle moment. Original silver coat and
+   roaming must be enabled; place Ginger on the taskbar/ground.
+4. Toggle off at any time to return to the legacy animations.
+
+The downloaded cache is read directly and contains no executable code. The
+app validates its manifest, dimensions and bounded trajectories. Missing,
+incompatible or unreadable caches fall back to the legacy player. New
+assets are separate derived frames; original art and v6.4.3 seated
+head-tracking assets/code remain untouched. Other coat packs, seated gaze,
+ledges, live FK/IK and continuous user-interruption blending are not part
+of this integration. An immediate interruption can snap back to the legacy
+pose; it never overrides the user action. Native ARM64/Tk rendering
+performance still needs device testing.
+
+### Build cache (development only)
+
+After `python prepare_assets.py`, install the pinned canvas package on a
+development machine and generate the cache:
+```
+npm install --prefix tools --no-save --no-package-lock @napi-rs/canvas@0.1.100
+node tools/render_runtime_pack.cjs lifelike_frames
+python tools/zip_runtime_pack.py
+python -m unittest discover
+```
+
+No Node.js, Python packages or network access required for the pet itself.

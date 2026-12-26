@@ -12,6 +12,12 @@ on:
       - 'tools/test_ik_motion.cjs'
       - 'tools/motion_sequence.cjs'
       - 'tools/test_motion_sequence.cjs'
+      - 'tools/render_runtime_pack.cjs'
+      - 'tools/zip_runtime_pack.py'
+      - 'lifelike.py'
+      - 'pet.py'
+      - 'brain.py'
+      - 'test_lifelike_runtime.py'
       - '.github/workflows/skeletal-tests.yml'
   workflow_dispatch:
 jobs:
@@ -23,3 +29,17 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python prepare_assets.py
+      - run: npm install --prefix tools --no-save --no-package-lock @napi-rs/canvas@0.1.100
+      - run: node tools/render_runtime_pack.cjs lifelike_frames
+      - run: python tools/zip_runtime_pack.py
+      - run: python -m unittest discover
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stage10-motion-pack
+          path: CuteKitten_Stage10_Motion_Pack.zip
+          if-no-files-found: error
