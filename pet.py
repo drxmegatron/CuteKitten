@@ -18,6 +18,7 @@ from gaze import Gaze, patch_info, display_clip, display_frame, mirrored_box
 from head_bridge import HeadBridge, HEAD_ART, PATCHES as HEAD_PATCHES
 from support import session, interpreter
 from desktop_world import World, Win32Windows, FOOT, HALF, MAX_SIDE
+from exploration import ExplorationMap
 from play_world import ToyGame, release_velocity
 from coats import CoatPack, STYLES, LABELS, ROOT as COAT_ROOT
 from screen_bounds import geometry, clamp_top
@@ -357,6 +358,19 @@ class Pet:
             if self.start_flight(now,p,x):
                 return "Here I go! I'll settle on a safe ledge."
             return "That ledge is too high or far away."
+        if cmd=="desktop map":
+            if not self.world:return "Desktop awareness off. Type desktop on."
+            if self.world.flight or self.drag is not None:return "Wait until I am standing before mapping."
+            now=time.monotonic();work=self.work()
+            self.windows.scan(now,work,force=True)
+            w=self.world
+            if not w.support:return "No stable stance to map."
+            try:summary=ExplorationMap(work,self.windows.rects,w.x,w.y,w.support.id).summary()
+            except ValueError:return "There is not enough screen space to map."
+            return ("Experimental route map (planning only): "
+                    f"{summary['visible_ledges']} visible ledges, {summary['jump_reachable']} jump-reachable, "
+                    f"{summary['additional_climb_ledges']} more via proposed climbs, "
+                    f"{summary['edge_attempts']} screen-edge attempts. Icon discovery is not enabled yet.")
         if cmd=="desktop status":
             if not self.world:return "Desktop awareness off. Type desktop on."
             where="airborne" if self.world.flight else "taskbar floor" if self.world.support and self.world.support.id==0 else "window ledge"
@@ -600,6 +614,7 @@ class Pet:
         for label,key in [("Roaming","roam"),("Quiet mode","quiet"),("Always on top","topmost"),("Eye tracking","tracking"),("v6.4.3 head tracking","head_tracking"),("Local AI","ai")]:
             m.add_command(label=label+": "+("ON" if self.state.data[key] else "OFF"),command=lambda k=key:self.toggle(k))
         m.add_command(label="Desktop awareness: "+("ON" if self.world else "OFF"),command=lambda:self.say(self.desktop_command("desktop off" if self.world else "desktop on"),5,True))
+        m.add_command(label="Inspect exploration routes",command=lambda:self.say(self.desktop_command("desktop map"),8,True))
         m.add_command(label="Jump to nearby window",command=lambda:self.say(self.desktop_command("perch"),5,True))
         m.add_command(label="Play with ball",command=lambda:self.say(self.toy_command("ball"),4,True))
         m.add_command(label="Automatic ball play: "+("ON" if self.state.data["toy_auto"] else "OFF"),command=lambda:self.say(self.toy_command("toy off" if self.state.data["toy_auto"] else "toy on"),4,True))

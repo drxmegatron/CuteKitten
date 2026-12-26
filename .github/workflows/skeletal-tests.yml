@@ -25,6 +25,11 @@ on:
       - 'tools/motion_director.cjs'
       - 'tools/test_motion_director.cjs'
       - 'test_motion_redirect.py'
+      - 'desktop_world.py'
+      - 'exploration.py'
+      - 'test_exploration.py'
+      - 'tools/climb_pose.cjs'
+      - 'tools/test_climb_pose.cjs'
       - 'tools/body_expression.cjs'
       - 'tools/test_body_expression.cjs'
       - 'test_body_expression_runtime.py'
@@ -46,7 +51,7 @@ jobs:
           python-version: '3.11'
       - run: python prepare_assets.py
       - run: npm install --prefix tools --no-save --no-package-lock @napi-rs/canvas@0.1.100
-      - run: node --test tools/test_live_rig.cjs tools/test_body_expression.cjs
+      - run: node --test tools/test_live_rig.cjs tools/test_body_expression.cjs tools/test_climb_pose.cjs
       - run: node tools/render_runtime_pack.cjs lifelike_frames
       - run: python tools/zip_runtime_pack.py
       - run: python -m unittest discover

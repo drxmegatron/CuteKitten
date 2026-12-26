@@ -71,7 +71,7 @@ class Win32Windows:
     """Read only top-level geometry via pointer-width-correct ctypes signatures."""
     supported=os.name=="nt"
     def __init__(self):
-        self.last=-1e9;self.cache=[];self.work=None;self.ok=self.supported;self.error=""
+        self.last=-1e9;self.cache=[];self.rects=[];self.work=None;self.ok=self.supported;self.error=""
         if not self.supported:return
         try:
             self.u=ctypes.WinDLL("user32",use_last_error=True)
@@ -112,7 +112,8 @@ class Win32Windows:
                 return True
             except Exception:return True
         if not self.u.EnumWindows(visit,0):
-            self.cache=[];self.error="Window enumeration failed.";return []
+            self.cache=[];self.rects=[];self.error="Window enumeration failed.";return []
+        self.rects=rects
         self.cache=surfaces_from_rects(rects,work)
         return self.cache
 

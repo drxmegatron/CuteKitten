@@ -341,3 +341,30 @@ animations, the Stage 10 cached pack, and live mode with expressions
 disabled render as before. Regression tests check respiratory rhythm,
 bounded deformation, no motion at fixed paw/head targets, visible
 torso-only pixel changes, and neutral render identity.
+
+## Stage 14 — Environmental mapping and climbing proof of concept
+
+The desktop mapping layer reuses anonymous window rectangles from the
+existing Win32 scanner, and computes proposed routes between visible
+ledges, the taskbar, and screen-edge exploration points. The normal
+jump limits and clearance rules are retained. A separate experimental
+path search can propose routes involving a side climb or icon hops;
+the planner never executes those edges. Real icon discovery is not
+implemented yet; icon bounds are anonymous synthetic/caller supplied
+fixtures only. Mapping has bounded window, strip, and icon counts.
+The Talk command `desktop map` (or **Inspect exploration routes**) reports
+this read-only map when desktop awareness is enabled and Ginger is
+standing. It does not modify the current motion or existing physics.
+
+The new `tools/climb_pose.cjs` prototype uses the existing artwork and
+calibrated two-bone IK in a rotated wall-local frame. A continuous
+root trajectory is paired with four staggered paw swing tracks; three
+or four paws stay planted and world contact points do not slide.
+A mirrored transform supports either wall. This is a stylized side-view
+climbing gait, with unchanged head pose parameters relative to the
+body. It starts already clinging: approaching, mounting, cresting a
+ledge, release/fall recovery, and real icon balancing are not yet
+connected to Windows runtime. The normal kitten is unchanged.
+
+Run `python -m unittest test_exploration` and
+`node --test tools/test_climb_pose.cjs` for the new mapping and gait tests.
