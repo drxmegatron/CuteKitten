@@ -10,6 +10,7 @@ import test_controls
 class Plans(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(parse_plan("Ginger, please play then groom then sit!"),["play","groom","sit"])
+        self.assertEqual(parse_plan("Cute Kitten, please play then groom then sit!"),["play","groom","sit"])
         self.assertIsNone(parse_plan("sleep then run"))
         self.assertIsNone(parse_plan("remember to walk, then feed"))
         self.assertIsNone(parse_plan("walk then open browser"))

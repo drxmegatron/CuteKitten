@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
-from brain import PetState, MODEL, local_ai, NoRedirect
+from brain import PetState, MODEL, local_ai, NoRedirect, PET_NAME
 from types import SimpleNamespace
 from pet import Pet
 
@@ -41,9 +41,23 @@ class StateTests(unittest.TestCase):
     def test_upgrade_preserves_memory(self):
         self.path.write_text(json.dumps({"name":"Mini Megatron","owner":"Example","notes":["study"],"pets":19}))
         restored=PetState(self.path)
-        self.assertEqual(restored.data["name"],"Ginger")
+        self.assertEqual(restored.data["name"],"Cute Kitten")
         self.assertEqual(restored.data["notes"],["study"])
         self.assertEqual(restored.data["pets"],19)
+
+    def test_rename_existing_ginger_preserves_progress(self):
+        self.path.write_text(json.dumps({"name":"Ginger","owner":"Mansoor","notes":["study"],"pets":18,"fullness":56,"ai":True,"ai_model":"llama3.2:3b","edge_climb":True}))
+        state=PetState(self.path)
+        self.assertEqual(state.data["name"], PET_NAME)
+        self.assertEqual(state.data["owner"], "Mansoor")
+        self.assertEqual(state.data["fullness"], 56)
+        self.assertEqual(state.data["pets"], 18)
+        self.assertEqual(state.data["notes"], ["study"])
+        self.assertTrue(state.data["ai"])
+        self.assertTrue(state.data["edge_climb"])
+        state.save()
+        self.assertEqual(PetState(self.path).data["name"], PET_NAME)
+        self.assertIn(PET_NAME, state.reply("What is your name?"))
 
     def test_corrupt(self):
         self.path.write_text("bad json")
@@ -70,6 +84,7 @@ class LocalAITests(unittest.TestCase):
         self.assertEqual(req.full_url,"http://127.0.0.1:11434/api/chat")
         body=json.loads(req.data)
         self.assertEqual(body["model"],MODEL)
+        self.assertIn("You are Cute Kitten,",body["messages"][0]["content"])
         self.assertEqual(body["keep_alive"],"0s")
         self.assertFalse(body["stream"])
 

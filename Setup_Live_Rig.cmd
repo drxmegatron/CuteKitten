@@ -29,5 +29,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Live skeletal renderer ready. Start Ginger and choose Try live skeletal routine.
+echo Live skeletal renderer ready. Start Cute Kitten and choose Try live skeletal routine.
 pause

@@ -31,7 +31,7 @@ def session():
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             lock.close()
-            raise RuntimeError("Silver Kitten is already running, or its memory folder is busy.")
+            raise RuntimeError("Cute Kitten is already running, or its memory folder is busy.")
     source, backup = DATA/"memory.json", DATA/"before-silver-v5.json"
     if source.is_file() and not backup.exists() and not (DATA/"silver-initialized").exists():
         raw=source.read_bytes()

@@ -28,6 +28,15 @@ class ControlChecks(unittest.TestCase):
         self.obj=Pet(self.root)
         self.addCleanup(self.obj.close)
 
+    def test_display_name(self):
+        self.root.title.assert_called_with("Cute Kitten")
+        p=self.obj
+        p.entry=MagicMock()
+        p.entry.get.return_value="what is your name?"
+        with patch.object(p,"add_chat") as chat:
+            p.send()
+        chat.assert_any_call("Cute Kitten", "I'm Cute Kitten, your little desktop companion!")
+
     def test_open_chat_keeps_walking(self):
         p=self.obj
         p.panel=p.status=MagicMock()

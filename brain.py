@@ -6,9 +6,10 @@ import random
 import urllib.request
 from pathlib import Path
 
+PET_NAME = "Cute Kitten"
 MODEL = "llama3.2:3b"
 DATA = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share") / "MiniMegatron"
-DEFAULT = dict(name="Ginger", owner="friend", energy=85, fullness=80,
+DEFAULT = dict(name=PET_NAME, owner="friend", energy=85, fullness=80,
                affection=40, pets=0, meals=0, focus_sessions=0, notes=[],
                ai=False, quiet=False, roam=True, lifelike_motion=False, live_rig=False, live_expressions=True, topmost=True, tracking=True,
                ai_model=MODEL, focus_minutes=0, study_length=25, break_length=5, head_tracking=True, desktop_awareness=False, desktop_explore=True, intelligent_explore=True, edge_climb=False, explore_visits=[0]*9, explore_favorites=[0]*9, toy_auto=True, smooth_motion=True, gentle_throw=False, toy_hits=0, coat="silver", temperament=0, rest_zones=[0,0,0], active_hours=[0]*24)
@@ -33,9 +34,9 @@ class PetState:
                 value = raw.get(key, default)
                 if type(value) is type(default):
                     self.data[key] = value
-            # Preserve existing Mini Megatron memory while migrating the display name.
-            if self.data["name"] == "Mini Megatron":
-                self.data["name"] = "Ginger"
+            # Preserve the same memory path and all existing progress when renaming.
+            if self.data["name"] in ("Mini Megatron", "Ginger"):
+                self.data["name"] = PET_NAME
             for key in ("energy", "fullness", "affection"):
                 self.data[key] = clamp(self.data[key])
             for key in ("pets", "meals", "focus_sessions", "focus_minutes", "toy_hits"):
@@ -107,6 +108,8 @@ class PetState:
         if low.startswith("call me "):
             d["owner"] = message.strip()[8:].strip()[:40] or d["owner"]
             return "Got it, " + d["owner"] + "!"
+        if low.rstrip("?") in ("what is your name", "what's your name", "who are you"):
+            return f"I'm {PET_NAME}, your little desktop companion!"
         if low in ("thank you","thanks","love you","good kitten","good girl"):
             return "Purr... I'm happy to be here with you, "+d["owner"]+"!"
         if low in ("what can you do","help","what can you do?"):
@@ -138,7 +141,7 @@ def local_ai(message, owner, notes, history=(), model=MODEL, plan=False):
     if model not in {m.get("name") for m in tags.get("models", [])}:
         raise RuntimeError("Local model not found. Run ollama pull " + model)
     messages = [{"role":"system","content":
-                 "You are Ginger, a playful and affectionate silver-blue kitten with a tiny gold bell desktop companion. "
+                 f"You are {PET_NAME}, a playful and affectionate silver-blue kitten with a tiny gold bell desktop companion. "
                  "Keep answers brief, honest and supportive. You cannot see the screen, run apps or browse. "
                  "Owner: " + owner + ". User-supplied memory notes: " + json.dumps(notes, ensure_ascii=False)}]
     if plan:

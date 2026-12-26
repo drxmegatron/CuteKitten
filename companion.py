@@ -4,7 +4,7 @@ PLAN_ACTIONS=frozenset(('walk','run','jump','play','stretch','groom','yawn','sit
 ALIASES={'take a walk':'walk','walk around':'walk','play with butterfly':'play','play with the butterfly':'play','sit down':'sit','clean yourself':'groom','take a nap':'sleep','nap':'sleep','zoomies':'run','wake up':'wake','follow me':'chase','chase cursor':'chase','give me company':'sit','sit with me':'sit','keep me company':'sit','have a nap':'sleep'}
 def normalize(text):
     cmd=' '.join(text.lower().strip().lstrip('/').rstrip('!.? ').split())
-    for prefix in ('ginger, ','ginger ','please ','can you ','could you ','would you '):
+    for prefix in ('cute kitten, ','cute kitten ','ginger, ','ginger ','please ','can you ','could you ','would you '):
         if cmd.startswith(prefix):cmd=cmd[len(prefix):]
     cmd=cmd.removesuffix(' please')
     return ALIASES.get(cmd,cmd)

@@ -1,4 +1,4 @@
-"""Ginger desktop overlay. Python 3.11+; only standard library."""
+"""Cute Kitten desktop overlay. Python 3.11+; only standard library."""
 import ctypes
 import base64
 from lifelike import LifelikePlayer
@@ -30,7 +30,7 @@ import threading
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
-from brain import PetState, local_ai, valid_model
+from brain import PetState, local_ai, valid_model, PET_NAME
 
 KEY = "#ff00ff"
 H = SPRITE_HEIGHT + 54
@@ -51,7 +51,7 @@ class Pet:
         if self.state.data["coat"]!="silver":
             try:self.coats.ensure()
             except Exception:self.state.data["coat"]="silver"
-        self.root.title("Ginger")
+        self.root.title(PET_NAME)
         self.root.overrideredirect(True)
         self.root.configure(bg=KEY)
         self.root.attributes("-topmost", self.state.data["topmost"])
@@ -867,12 +867,12 @@ class Pet:
             self.update_controls()
             return
         self.controls=p=tk.Toplevel(self.root)
-        p.title("Silver Kitten 7.1")
+        p.title(PET_NAME)
         p.resizable(False,False)
         p.configure(bg="#17253c")
         p.protocol("WM_DELETE_WINDOW",p.withdraw)
         p.geometry("+50+60")
-        tk.Label(p,text="Silver Kitten",font=("Segoe UI",16,"bold"),bg="#17253c",
+        tk.Label(p,text=PET_NAME,font=("Segoe UI",16,"bold"),bg="#17253c",
                  fg="#f3f8ff").pack(anchor="w",padx=16,pady=(12,0))
         self.readout=tk.Label(p,bg="#17253c",fg="#afdeff",font=("Segoe UI",10))
         self.readout.pack(anchor="w",padx=16,pady=(0,8))
@@ -919,12 +919,12 @@ class Pet:
             self.panel.lift()
             return
         p = self.panel = tk.Toplevel(self.root)
-        p.title("Ginger — Companion")
+        p.title(f"{PET_NAME} — Companion")
         p.geometry("470x530")
         p.minsize(320, 370)
         p.configure(bg="#17253c")
         p.attributes("-topmost", True)
-        head = tk.Label(p, text="GINGER   /   SILVER KITTEN", bg="#17253c", fg="#c0e2ff", font=("Segoe UI", 16, "bold"))
+        head = tk.Label(p, text=PET_NAME.upper(), bg="#17253c", fg="#c0e2ff", font=("Segoe UI", 16, "bold"))
         head.pack(anchor="w", padx=16, pady=(15,2))
         self.status = tk.Label(p, text="", bg="#17253c", fg="#d0dcf4", justify="left", wraplength=400, font=("Segoe UI", 10))
         self.status.pack(anchor="w", padx=16, pady=(0,10))
@@ -936,7 +936,7 @@ class Pet:
         self.chatbox.configure(yscrollcommand=sc.set)
         sc.pack(side="right", fill="y")
         self.chatbox.pack(side="left", fill="both", expand=True)
-        self.add_chat("Ginger", "Try “play then groom then sit”, “surprise me”, “study 25”, “break”, “status”, “AI choose activity”, or “remember ...”. All existing commands still work.")
+        self.add_chat(PET_NAME, "Try “play then groom then sit”, “surprise me”, “study 25”, “break”, “status”, “AI choose activity”, or “remember ...”. All existing commands still work.")
         row = tk.Frame(p, bg="#17253c")
         row.pack(fill="x", padx=16, pady=12)
         self.entry = ttk.Entry(row)
@@ -972,10 +972,10 @@ class Pet:
         if answer is not None:
             self.entry.delete(0,"end")
             self.add_chat("You", msg)
-            self.add_chat("Ginger", answer)
+            self.add_chat(PET_NAME, answer)
             return
         if self.ai_busy:
-            self.add_chat("Ginger", "One moment — I'm still thinking.")
+            self.add_chat(PET_NAME, "One moment — I'm still thinking.")
             return
         self.entry.delete(0,"end")
         self.add_chat("You", msg)
@@ -983,7 +983,7 @@ class Pet:
         explicit = low.startswith(("remember ", "call me ")) or low.rstrip("?") in ("memory","what do you remember","status","stats","help","what can you do")
         if not self.state.data["ai"] or explicit:
             answer = self.state.reply(msg)
-            self.add_chat("Ginger", answer)
+            self.add_chat(PET_NAME, answer)
             self.save()
             self.say(answer[:75])
             return
@@ -1591,7 +1591,7 @@ class Pet:
                     answer=self.run_plan(actions)
             elif ok:
                 self.history=(self.history+[{"role":"user","content":msg},{"role":"assistant","content":answer}])[-8:]
-            self.add_chat("Ginger",answer)
+            self.add_chat(PET_NAME,answer)
             self.say(answer[:70])
         except queue.Empty:
             pass
@@ -1692,7 +1692,7 @@ def main():
         print("Python architecture:", interpreter())
         pet=Pet(root)
     except Exception as e:
-        messagebox.showerror("Silver Kitten",str(e),parent=root)
+        messagebox.showerror(PET_NAME,str(e),parent=root)
         root.destroy()
         raise
     root.deiconify()

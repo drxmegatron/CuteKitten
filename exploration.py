@@ -45,7 +45,7 @@ class ExplorationMap:
     def __init__(self,work,rects,x,y,support_id=0,icons=(),*,platforms=None,include_experimental=True):
         l,t,r,b=work
         if r-l<2*MARGIN or b-t<AIR_CLEARANCE+10:
-            raise ValueError("Work area too small for Ginger")
+            raise ValueError("Work area too small for Cute Kitten")
         rects=list(rects)[:MAX_WINDOWS]
         self.work=work;self.points=[];self.links=[];self.adj={}
         self.execution=not include_experimental
