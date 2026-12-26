@@ -504,3 +504,18 @@ knees remain flexed toward the belly, with extension available during
 each push. The adjustment enters after the existing floor brace and
 preserves wall footholds, joint lengths, ascent height, gait timing,
 forepaw motion, head tracking and source artwork.
+
+### Stage 15.3c — Optional jump-and-grip mount
+The approved step mount and tucked wall gait remain the defaults. With
+desktop physics and screen-edge climbing enabled, use `climb jump`,
+`climb jump left`, `climb jump right` or **Try jump-and-grip climb**
+in the pet menu. The alternate mount uses a bounded 18 px parabolic lift
+(1.12–1.45 s) as the floor approach converts to a short hop; the first
+forepaw grips at 1.45 s and the second at 1.58 s. The hind paws tuck and
+then follow the normal wall targets. From 2.04 s the pose is identical
+to the step mount; descent always uses the original grounded return.
+Only the explicit hop request is permitted to report zero or one planted
+paws in the corresponding time windows. Clearance, cancellation, PNG
+bounds, original artwork, head tracking, and all wall gait behavior are
+preserved. This models a small ballistic displacement with IK, not a
+rigid-body force/contact solver or automatic wall-top transfer.

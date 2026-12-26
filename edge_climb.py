@@ -14,6 +14,7 @@ STRIDE=28*.58
 CYCLE=.82
 MOUNT=2.55
 PAUSE=.45
+HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP=1.12,1.45,1.58
 W,H=304,240
 
 def duration(cycles):return 2*MOUNT+2*cycles*CYCLE+PAUSE
@@ -46,6 +47,7 @@ class Scene:
     floor:float
     token:int
     issued:float
+    style:str="step"
     stage:str="approach"
     started:float|None=None
     last_poll:float=0
@@ -67,10 +69,10 @@ class EdgeClimber:
         self.active=None;self.worker=None;self.pending=None;self.buffer=None;self.serial=0
         self.due=now+90
 
-    def start(self,w,rects,side,now,token,cycles=6):
-        if self.active or w.flight or not w.support or w.support.id!=0 or not edge_clear(w.work,rects,side,cycles):return False
+    def start(self,w,rects,side,now,token,cycles=6,style="step"):
+        if style not in ("step","hop") or self.active or w.flight or not w.support or w.support.id!=0 or not edge_clear(w.work,rects,side,cycles):return False
         x=w.ground.lo if side<0 else w.ground.hi
-        self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,last_poll=now)
+        self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style=style,last_poll=now)
         return True
 
     def valid(self,w,rects,token,now):
@@ -94,12 +96,12 @@ class EdgeClimber:
 
     def _request(self,now,t):
         self.serial+=1;s=self.active
-        request=dict(op="climb",id=self.serial,cycles=s.cycles,t=t)
+        request=dict(op="climb",id=self.serial,cycles=s.cycles,t=t,style=s.style)
         self.pending=(request,now);self.worker.submit(request)
 
     def _validate(self,r,req):
         s=self.active;D=duration(s.cycles)
-        if not isinstance(r,dict) or r.get("error") or r.get("id")!=req["id"] or r.get("cycles")!=s.cycles:raise ValueError("Climb response mismatch")
+        if not isinstance(r,dict) or r.get("error") or r.get("id")!=req["id"] or r.get("cycles")!=s.cycles or r.get("style","step")!=s.style:raise ValueError("Climb response mismatch")
         t=float(r["t"]);d=float(r["duration"]);rise=float(r["rise"]);phase=r["phase"]
         if not all(map(math.isfinite,(t,d,rise))) or abs(d-D)>1e-7 or abs(t-min(req["t"],D))>1e-7 or not 0<=rise<=s.cycles*STRIDE+1e-6 or t<=s.last_t:
             raise ValueError("Invalid climb trajectory")
@@ -109,7 +111,14 @@ class EdgeClimber:
         if phase!=expected or abs(rise-expected_rise(t,s.cycles))>1e-5:
             raise ValueError("Invalid climb phase displacement")
         if phase=="ascend" and rise+1e-6<s.rise or phase=="descend" and rise>s.rise+1e-6:raise ValueError("Wrong climb direction")
-        if type(r["planted"]) is not int or not 2<=r["planted"]<=4 or phase in ("ascend","pause","descend") and r["planted"]<3:raise ValueError("Lost wall grip")
+        planted=r["planted"]
+        if type(planted) is not int:raise ValueError("Lost wall grip")
+        if s.style=="hop" and phase=="mount" and HOP_LAUNCH<=t<HOP_SECOND_GRIP:
+            # Zero support is valid only in the bounded launch; one grip
+            # is valid only until the second forepaw catches the edge.
+            if planted!=(0 if t<HOP_GRIP else 1):raise ValueError("Invalid hop contact")
+        elif not 2<=planted<=4 or phase in ("ascend","pause","descend") and planted<3:
+            raise ValueError("Lost wall grip")
         encoded=r["png"]
         if not isinstance(encoded,str) or not 32<=len(encoded)<=400000:raise ValueError("Invalid image size")
         png=base64.b64decode(encoded,validate=True)

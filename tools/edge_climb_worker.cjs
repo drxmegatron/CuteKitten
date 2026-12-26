@@ -5,14 +5,14 @@ const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=P
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const {draw}=require('./full.js');
 const {CYCLE}=require('./climb_pose.cjs');
-const {mountPose,wallPose,S,MOUNT,PAUSE}=require('./natural_climb.cjs');
+const {mountPose,hopPose,wallPose,S,MOUNT,PAUSE}=require('./natural_climb.cjs');
 const W=304,H=240;
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 function duration(cycles){return 2*MOUNT+2*cycles*CYCLE+PAUSE}
-function sample(t,cycles){
+function sample(t,cycles,style="step"){
  const D=duration(cycles),up=cycles*CYCLE;t=clamp(t,0,D);
  let p,phase;
- if(t<MOUNT){p=mountPose(t,cycles);phase='mount';}
+ if(t<MOUNT){p=(style==="hop"?hopPose:mountPose)(t,cycles);phase='mount';}
  else if(t>D-MOUNT){p=mountPose(D-t,cycles);phase='dismount';}
  else if(t<MOUNT+up){p=wallPose(t-MOUNT,cycles);phase='ascend';}
  else if(t<MOUNT+up+PAUSE){p=wallPose(up,cycles);phase='pause';}
@@ -20,13 +20,13 @@ function sample(t,cycles){
  if(p.error>1e-6)throw new RangeError('unreachable climb pose');
  return {...p,phase,t};
 }
-function valid(r){return r&&r.op==='climb'&&Number.isSafeInteger(r.id)&&r.id>=0&&Number.isFinite(r.t)&&r.t>=0&&r.t<=30&&Number.isInteger(r.cycles)&&r.cycles>=3&&r.cycles<=8}
+function valid(r){return r&&r.op==='climb'&&Number.isSafeInteger(r.id)&&r.id>=0&&Number.isFinite(r.t)&&r.t>=0&&r.t<=30&&Number.isInteger(r.cycles)&&r.cycles>=3&&r.cycles<=8&&(r.style===undefined||r.style==="step"||r.style==="hop")}
 async function createRenderer(){
  const sheet=await loadImage(path.join(__dirname,'kitten.png')),idle=fs.readFileSync(path.join(__dirname,'../art/idle/0.png'));
  const c=createCanvas(W*2,H*2),g=c.getContext('2d'),out=createCanvas(W,H),o=out.getContext('2d');
  return r=>{
   if(!valid(r))throw new RangeError('invalid climb request');
-  const D=duration(r.cycles),p=sample(r.t,r.cycles);let png=idle;
+  const D=duration(r.cycles),p=sample(r.t,r.cycles,r.style);let png=idle;
   if(p.t>0&&p.t<D){
    g.clearRect(0,0,c.width,c.height);o.clearRect(0,0,W,H);
    g.save();g.translate(p.x*2,p.y*2);g.rotate(p.angle);draw(g,sheet,p.m,0,0,S*2);g.restore();
@@ -40,7 +40,7 @@ async function createRenderer(){
    if(visible<1000)throw new RangeError('empty climb frame');
    o.putImageData(image,0,0);png=out.toBuffer('image/png');
   }
-  return {id:r.id,cycles:r.cycles,t:p.t,duration:D,rise:p.rise,phase:p.phase,planted:p.planted,png:png.toString('base64')};
+  return {id:r.id,cycles:r.cycles,style:r.style||"step",t:p.t,duration:D,rise:p.rise,phase:p.phase,planted:p.planted,png:png.toString('base64')};
  };
 }
 async function main(){

@@ -3,7 +3,7 @@ from unittest.mock import patch
 from pathlib import Path
 from brain import DEFAULT
 from desktop_world import World,WindowRect
-from edge_climb import EdgeClimber,edge_clear,expected_rise,duration,MOUNT,CYCLE,PAUSE,WORKER
+from edge_climb import EdgeClimber,edge_clear,expected_rise,duration,MOUNT,CYCLE,PAUSE,WORKER,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP
 from live_rig import RigWorker
 import test_controls
 
@@ -17,16 +17,18 @@ class Worker:
         if not self.auto:return None
         r=self.pending;s=r["cycles"];t=r["t"];D=duration(s);up=s*CYCLE
         phase="mount" if t<MOUNT else "dismount" if t>D-MOUNT else "ascend" if t<MOUNT+up else "pause" if t<MOUNT+up+PAUSE else "descend"
-        reply=dict(id=r["id"],cycles=s,t=t,duration=D,rise=expected_rise(t,s),phase=phase,planted=4,png=base64.b64encode(IDLE).decode())
+        style=r.get("style","step")
+        planted=(0 if HOP_LAUNCH<=t<HOP_GRIP else 1 if HOP_GRIP<=t<HOP_SECOND_GRIP else 4) if style=="hop" and phase=="mount" else 4
+        reply=dict(id=r["id"],cycles=s,t=t,duration=D,rise=expected_rise(t,s),phase=phase,style=style,planted=planted,png=base64.b64encode(IDLE).decode())
         if self.error:reply.update(self.error)
         return reply
     def close(self):self.closed=True
 
 class ClimbTests(unittest.TestCase):
-    def fixture(self,side=1):
+    def fixture(self,side=1,style="step"):
         w=World(WORK,400,946);w.sync(WORK,[],0);w.x=w.ground.hi if side>0 else w.ground.lo
         worker=Worker();c=EdgeClimber(0,lambda:worker)
-        self.assertTrue(c.start(w,[],side,0,7,cycles=3));self.assertTrue(c.mount(0,w))
+        self.assertTrue(c.start(w,[],side,0,7,cycles=3,style=style));self.assertTrue(c.mount(0,w))
         w.support=None
         return w,c,worker
     def test_clearance_obstructions_and_bounds(self):
@@ -57,6 +59,20 @@ class ClimbTests(unittest.TestCase):
         worker.error={"planted":1}
         with self.assertRaisesRegex(ValueError,"Lost wall grip"):c.step(.1)
         c.cancel(.1,w)
+    def test_hop_contact_windows_and_style_validation(self):
+        w,c,worker=self.fixture(style="hop")
+        for t,count in [(0,4),(1.20,0),(1.50,1),(1.65,4)]:
+            c._request(t,t);req,_=c.pending
+            reply=worker.poll();self.assertEqual(reply["planted"],count)
+            c._validate(reply,req)
+            if count<2:
+                reply["planted"]=2
+                with self.assertRaisesRegex(ValueError,"Invalid hop contact"):c._validate(reply,req)
+        c._request(2,2);req,_=c.pending;reply=worker.poll();reply["planted"]=0
+        with self.assertRaisesRegex(ValueError,"Lost wall grip"):c._validate(reply,req)
+        reply["style"]="step"
+        with self.assertRaisesRegex(ValueError,"response mismatch"):c._validate(reply,req)
+        c.cancel(2,w)
     def test_cancellation_releases_to_existing_fall(self):
         w,c,worker=self.fixture()
         c.active.rise=60;w.y=w.ground.top-60
@@ -74,8 +90,8 @@ class ClimbTests(unittest.TestCase):
         if not available and os.getenv("LIVE_RIG_REQUIRED")!="1":self.skipTest("Optional canvas not installed")
         w=RigWorker(["node",str(WORKER)])
         try:
-            for i,t in enumerate([0,MOUNT/2,MOUNT+CYCLE/2,duration(3)]):
-                w.submit(dict(op="climb",id=i,cycles=3,t=t))
+            for i,(t,style) in enumerate([(0,"step"),(MOUNT/2,"step"),(MOUNT+CYCLE/2,"step"),(duration(3),"step"),(1.25,"hop"),(1.50,"hop")]):
+                w.submit(dict(op="climb",id=i,cycles=3,t=t,style=style))
                 end=time.monotonic()+6
                 while time.monotonic()<end:
                     result=w.poll()
@@ -83,7 +99,8 @@ class ClimbTests(unittest.TestCase):
                     time.sleep(.005)
                 else:self.fail("Climb renderer timeout")
                 self.assertNotIn("error",result);self.assertAlmostEqual(result["rise"],expected_rise(t,3))
-                self.assertEqual(result["id"],i)
+                self.assertEqual(result["id"],i);self.assertEqual(result["style"],style)
+                if style=="hop":self.assertEqual(result["planted"],0 if t<HOP_GRIP else 1)
         finally:
             w.close()
             if w.thread:w.thread.join(3)
@@ -108,6 +125,17 @@ class PetClimbTests(unittest.TestCase):
             peak=max(peak,p.world.ground.top-p.world.y)
             if not p.climb_active():break
         self.assertGreater(peak,90);self.assertEqual(p.world.support.id,0);self.assertEqual(p.world.y,p.world.ground.top);self.assertTrue(self.worker.closed)
+    def test_jump_command_selects_hop_and_returns_to_floor(self):
+        p=self.configure();t=p.motion.start+1
+        with patch("pet.time.monotonic",return_value=t):
+            self.assertIn("hop",p.command("climb jump right"))
+        self.assertEqual(p.climb.active.style,"hop")
+        for i in range(1,700):
+            with patch("pet.time.monotonic",return_value=t+i/30):p.step()
+            if not p.climb_active():break
+        self.assertTrue(self.worker.closed);self.assertEqual(p.world.support.id,0)
+        self.assertEqual(p.world.y,p.world.ground.top)
+        self.assertTrue(any(r["style"]=="hop" and HOP_LAUNCH<=r["t"]<HOP_GRIP for r in self.worker.requests))
     def test_approach_uses_existing_walk_and_limits_boundary(self):
         p=self.configure(-1);p.world.x+=75;p.x=p.world.x-152;t=p.motion.start+1
         with patch("pet.time.monotonic",return_value=t):self.assertIn("approach",p.command("climb left"))

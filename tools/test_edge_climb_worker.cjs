@@ -145,3 +145,41 @@ test('wall hind knees stay tucked up with room to extend for each push',()=>{
   for(const k of [4,12])assert(ranges[k][1]-ranges[k][0]>.15,'leg must still extend during push');
  }
 });
+test('optional hop has a bounded parabolic flight and sequential forepaw grips',()=>{
+ const {hopPose,mountPose,wallPose,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP,HOP_HEIGHT}=require('./natural_climb.cjs');
+ const {REST,KEYS}=require('./ik_motion.cjs');
+ const mid=(HOP_LAUNCH+HOP_GRIP)/2;
+ assert(Math.abs(hopPose(mid,5).hopLift-HOP_HEIGHT)<1e-9);
+ assert.equal(hopPose(HOP_GRIP,5).hopLift,0);
+ for(const cycles of [3,5,8]){
+  let prev=null;
+  for(let i=0;i<=1020;i++){
+   const t=MOUNT*i/1020,p=hopPose(t,cycles);
+   assert(p.error<1e-6);assert((p.hopLift||0)>=0&&(p.hopLift||0)<=HOP_HEIGHT+1e-8);
+   if(t<HOP_LAUNCH||t>=2.04)assert.deepEqual(p,mountPose(t,cycles));
+   if(t>=HOP_LAUNCH&&t<HOP_GRIP)assert.equal(p.planted,0);
+   else if(t>=HOP_GRIP&&t<HOP_SECOND_GRIP){assert.equal(p.planted,1);assert(p.feet[0].contact);}
+   else assert(p.planted>=2);
+   for(const k of KEYS){
+    const j=p.m.ikLegs[k],r=REST[k];
+    const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+    assert(Math.abs(dist(j.root,j.knee)-r.lengths[0])<1e-6);
+    assert(Math.abs(dist(j.knee,j.wrist)-r.lengths[1])<1e-6);
+    if(prev&&prev.feet[k].contact&&p.feet[k].contact)assert(dist(prev.feet[k].p,p.feet[k].p)<1e-7);
+    if((k===4||k===12)&&t>=HOP_LAUNCH)assert(dist(j.root,j.wrist)/96>.18);
+   }prev=p;
+  }
+  assert.deepEqual(sample(MOUNT+CYCLE/2,cycles,'hop'),sample(MOUNT+CYCLE/2,cycles));
+  assert.deepEqual(sample(duration(cycles)-1.3,cycles,'hop'),sample(duration(cycles)-1.3,cycles));
+ }
+ assert(!valid({op:'climb',id:0,t:0,cycles:5,style:'invalid'}));
+});
+test('hop renderer fits the overlay and shares the normal climb after contact',async()=>{
+ const render=await createRenderer();
+ for(let i=0;i<=Math.ceil(MOUNT*30);i++){
+  const t=Math.min(MOUNT,i/30),r=render({op:'climb',id:i,cycles:5,t,style:'hop'});
+  assert.equal(r.style,'hop');
+  assert.equal(Buffer.from(r.png,'base64').readUInt32BE(16),304);
+  if(t>=2.04||t<1.12)assert.equal(r.png,render({op:'climb',id:i,cycles:5,t}).png);
+ }
+});

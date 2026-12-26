@@ -6,6 +6,7 @@ const {climbingPose,CYCLE,STRIDE}=require('./climb_pose.cjs');
 const {KEYS,REST,solveTwoBone}=require('./ik_motion.cjs');
 const S=.58,W=304,H=240,MOUNT=2.55,PAUSE=.45;
 const WALL_HIND_FLEX=15, WALL_HIND_REACH=24;
+const HOP_LAUNCH=1.12,HOP_GRIP=1.45,HOP_SECOND_GRIP=1.58,HOP_HEIGHT=18;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
 const mix=(a,b,u)=>a+(b-a)*u;
@@ -104,4 +105,23 @@ function mountPose(t,cycles){
  }
  return {...solve(m,pose,feet),rise:0};
 }
-module.exports={mountPose,wallPose,MOUNT,PAUSE,S,world};
+/** Optional short ballistic lift into the first wall grip. The ground
+ * approach and wall gait are shared with the contact-based step mount. */
+function hopPose(t,cycles){
+ t=clamp(t,0,MOUNT);
+ const p=mountPose(t,cycles);
+ if(t<HOP_LAUNCH||t>=2.04)return p;
+ const u=clamp((t-HOP_LAUNCH)/(HOP_GRIP-HOP_LAUNCH));
+ // Constant downward acceleration over a short, bounded hop. The
+ // body and reaching paws follow this arc until the first grip.
+ const lift=4*HOP_HEIGHT*u*(1-u);
+ const pose={x:p.x,y:p.y-lift,angle:p.angle},feet={};
+ const tuck=smooth((t-HOP_LAUNCH)/.24)*(1-smooth((t-1.60)/.20));
+ for(const k of KEYS){
+  const f=p.feet[k],hind=rear(k);
+  feet[k]={...f,p:[f.p[0],f.p[1]-lift-(hind?10*tuck:0)]};
+  if(hind&&f.surface!=='wall'){feet[k].contact=false;feet[k].surface='air';}
+ }
+ return {...solve(p.m,pose,feet),rise:0,hopLift:lift};
+}
+module.exports={mountPose,hopPose,wallPose,MOUNT,PAUSE,S,world,HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP,HOP_HEIGHT};
