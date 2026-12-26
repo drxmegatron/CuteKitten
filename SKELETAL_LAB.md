@@ -548,3 +548,16 @@ Floating windows, obscured/narrow ledges, high windows, icon climbing,
 automatic window climbing, and a physical friction/force solver are not
 included. The original artwork, ordinary head tracking, step climb and
 jump-and-grip climb are unchanged.
+
+### Stage 15.4a — Smoother lip pull and hind-leg tuck
+The wall-to-top paw transfers now use single rounded, continuously moving
+Bezier paths instead of stopping at an intermediate corner waypoint.
+Hind paws lift away from the wall, tuck under the hip, then clear the lip;
+slightly earlier staggered rear footholds let the supporting leg push
+while its partner swings. The body control points were recalibrated
+offline for reduced acceleration and comfortable knee bend. All planted
+anchors remain stationary, original limb lengths and the 3.2-second
+crest duration are unchanged, and the corner, final idle pose and
+window geometry remain identical. Early overlay framing was adjusted
+to avoid clipping as the body lifts. No artwork or runtime dependencies
+have changed.

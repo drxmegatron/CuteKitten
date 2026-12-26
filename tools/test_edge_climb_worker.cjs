@@ -251,3 +251,29 @@ test('ledge renderer calibrates actual heights and never clips crest or landing'
  }
  assert(!valid({op:'climb',id:0,t:0,cycles:6,style:'ledge',height:1000}));
 });
+test('refined lip pull has continuous corner reaches and flexed hind knees',()=>{
+ const {crestPose,CREST}=require('./ledge_crest.cjs');
+ const h=.005;
+ for(const cycles of [3,6,7,12]){
+  let a=null,b=null,acc=0,samples=0;
+  for(let i=0;i<=Math.round(CREST/h);i++){
+   const p=crestPose(i*h,cycles);
+   for(const k of [4,12]){
+    const j=p.m.ikLegs[k],d=Math.hypot(j.root[0]-j.wrist[0],j.root[1]-j.wrist[1]);
+    assert(d>17,'hind knee must not collapse at the lip');
+    if(!p.feet[k].contact)assert(d<90,'swinging hind leg should stay flexed');
+   }
+   if(a&&b){
+    const acceleration=Math.hypot(p.x-2*b.x+a.x,p.y-2*b.y+a.y,40*(p.angle-2*b.angle+a.angle))/(h*h);
+    acc+=acceleration**2;samples++;
+   }a=b;b=p;
+  }
+  assert(Math.sqrt(acc/samples)<450,'body pull must not jerk between footholds');
+  // The old two-part reach had zero velocity at 62% of each corner swing.
+  for(const [k,start,end] of [[0,.10,.48],[8,.48,.86],[12,1.88,2.39],[4,2.39,2.88]]){
+   const t=start+.62*(end-start),e=.0001;
+   const a=crestPose(t-e,cycles).feet[k].p,b=crestPose(t+e,cycles).feet[k].p;
+   assert(Math.hypot(a[0]-b[0],a[1]-b[1])/(2*e)>15,'paw must not pause mid-corner');
+  }
+ }
+});
