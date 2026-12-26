@@ -116,11 +116,14 @@ function hind(l,n){
  const crease='M'+top+' C'+k1+' '+k2+' '+k3+' C'+k4+' '+k5+' '+k6;
  return {...l,d:blendCurve(d,curl,f),knee:blendCurve(fold,crease,f),kx,ky,wx:hx,wy:yy,folded:f}
 }
-function chest(x,y,r,a,drop){
+function chest(x,y,r,a,drop,ribs=0){
  group(x,y,r,1,1-.72*drop);
+ // Optional live breathing only: expand the bib below the collar.
+ if(ribs)group(0,0,0,1+ribs*.003,1+ribs*.004);
  const bib='M-41 -1 Q-40 11 -57 20 L-34 17 Q-43 24 -40 36 L-29 29 Q-31 47 -19 56 L-16 44 Q-13 59 3 69 L4 60 Q16 72 17 83 Q37 68 39 52 L44 62 Q52 52 49 37 L55 42 Q57 22 39 10 L32 -6Z';
  path(bib,lin(0,-2,0,83,'#b8c2da','#fff','#efeef5','#cacddd'),ink,1.8);
  path('M-40 12 L-17 15 Q-35 27 -21 47 L-16 36 Q-12 49 -3 51 L-8 37 Q0 48 3 56 L6 42 L19 72 Q24 57 20 49 L31 60 Q40 44 33 36 L45 43 Q40 32 29 27 L44 28 L29 6Z','#fff');
+ if(ribs)end();
  path('M-43 -8 Q-7 -3 39 -12 Q46 -12 45 6 Q5 19 -43 7Z',lin(0,-8,0,12,'#172e60','#2465ae','#16366b'),dark,2);
  g.setLineDash([3,2]);line('M-40 4 Q4 14 41 3','#83acf0',.8);g.setLineDash([]);
  
@@ -286,11 +289,12 @@ function cat(sheet,m){
 
  const tail=plume(a,hy,m.tailDown,m.rigBody);
  const spine=m.rigBody?.spine||0;
+ const ribs=m.rigBody?.ribExpansion||0, belly=m.rigBody?.bellyExpansion||0;
  const torso='M-54 '+back+tail.boundary
- +' C-90 '+(hy+27)+' -76 '+(hy+43+6*nap)+' -38 '+(hy+45+nap+1.5*nap*m.breath)
- +' C10 '+(hy+46+1*nap+15*reach+1.8*nap*m.breath+spine*.45)+' 18 '+(sy+47-25*down+11*nap+2.15*nap*m.breath+spine*.45)+' 67 '+(sy+36-17*down+6*nap)
+ +' C-90 '+(hy+27)+' -76 '+(hy+43+6*nap)+' -38 '+(hy+45+nap+1.5*nap*m.breath+belly*.75)
+ +' C10 '+(hy+46+1*nap+15*reach+1.8*nap*m.breath+spine*.45+belly*.6+ribs*.65)+' 18 '+(sy+47-25*down+11*nap+2.15*nap*m.breath+spine*.45+ribs)+' 67 '+(sy+36-17*down+6*nap+ribs*.20)
  +' C113 '+(sy+29-5*down)+' 113 '+(sy-69)+' 56 '+(withers-11)
- +' C16 '+(withers+10-15*reach+spine)+' -20 '+(back+spine)+' -54 '+back+'Z';
+ +' C16 '+(withers+10-15*reach+spine-ribs*.24)+' -20 '+(back+spine-belly*.10)+' -54 '+back+'Z';
  let coat=lin(0,back,0,-6,'#d4e0f3','#c2d1e9','#aebfdc','#91a7ce');
  let paths=[];
  for(let k of [0,4,8,12]){
@@ -406,7 +410,7 @@ function cat(sheet,m){
  }
 
 
- chest(m.x,m.y-5*nap,m.r*.36,a,down*.76+.24*m.rest);
+ chest(m.x,m.y-5*nap,m.r*.36,a,down*.76+.24*m.rest,ribs);
  if(m.view!==undefined && m.view<.91){
   const z=m.view, xx=m.x-12*(1-z)+52*z, yy=m.y+(m.frontSleep?5:0);
   frontFace(sheet,xx,yy,m.r*(.35+.65*z),m.shut,z,m.gaze?.[0]||0,m.gaze?.[1]||0,m.ear||0,m.frontSleep?.92:1,m.yawn||0,m.tongue||0);

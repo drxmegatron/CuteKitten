@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {applyExpression,channels,tailWave}=require('./body_expression.cjs');
+const {applyExpression,channels,tailWave,respiration,weightShift}=require('./body_expression.cjs');
 const {MotionDirector}=require('./motion_director.cjs');
 const {KEYS,REST}=require('./ik_motion.cjs');
 const {anchor}=require('./motion_sequence.cjs');
@@ -95,4 +95,49 @@ test('idle tail follows a continuous closed sweep without interior holds or velo
   assert(Math.hypot(...vec(dt))/dt<.3,'abrupt entry');
   assert(Math.hypot(...vec(duration-dt))/dt<.3,'abrupt exit');
  }
+});
+
+test('respiration expands the rib and abdomen with different phases and never drives leg loading',()=>{
+ for(const mood of ['relaxed','curious','playful'])for(const seed of [7,23,77,49827,1234]){
+  const d=new MotionDirector(seed,mood,0,true),duration=d.duration;
+  const start=respiration(seed,mood,0,duration),end=respiration(seed,mood,duration,duration);
+  for(const x of [start,end]){near(x.ribExpansion,0);near(x.bellyExpansion,0);}
+  let peak=0,quietBreath=0,lag=false;
+  for(let i=1;i<180;i++){
+   const t=duration*i/180,b=respiration(seed,mood,t,duration),a=d.sample(t),p=applyExpression(a,seed,mood,t);
+   assert(b.ribExpansion>=0&&b.ribExpansion<7&&b.bellyExpansion>=0&&b.bellyExpansion<4.2);
+   near(p.m.rigBody.ribExpansion,b.ribExpansion);near(p.m.rigBody.bellyExpansion,b.bellyExpansion);
+   assert(Math.abs(p.m.hip-a.m.hip)<=1.25&&Math.abs(p.m.sy-a.m.sy)<=1.5);
+   if(weightShift(seed,t)===0&&b.ribExpansion>1){
+    assert.equal(p.chains,a.chains);assert.equal(p.m.hip,a.m.hip);assert.equal(p.m.sy,a.m.sy);quietBreath++;
+   }
+   if(Math.abs(b.ribExpansion/6-b.bellyExpansion/3.6)>.1)lag=true;
+   peak=Math.max(peak,b.ribExpansion);
+  }
+  assert(peak>4);assert(quietBreath>15);assert(lag);
+ }
+});
+test('pure breathing changes torso pixels, not the face, feet, tail, or neutral pose',async()=>{
+ const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=Path2D;
+ const {draw}=require('./full.js');
+ const sheet=await loadImage(path.join(__dirname,'kitten.png')),canvas=createCanvas(608,480),ctx=canvas.getContext('2d');
+ const d=new MotionDirector(23,'relaxed',0,true),m=d.sample(0).m;
+ function pixels(ribs,belly){
+  ctx.clearRect(0,0,608,480);
+  draw(ctx,sheet,{...m,rigBody:{...m.rigBody,...(ribs===undefined?{}:{ribExpansion:ribs,bellyExpansion:belly})}},304,470,1.16);
+  return ctx.getImageData(0,0,608,480).data;
+ }
+ const a=pixels(),zero=pixels(0,0),b=pixels(6,3.5);
+ assert.deepEqual(a,zero);
+ let changed=0;
+ for(let y=0;y<480;y++)for(let x=0;x<608;x++){
+  const k=(y*608+x)*4;
+  // Compare premultiplied visible colors; tolerate negligible path antialias noise.
+  const delta=Math.max(Math.abs(a[k+3]-b[k+3]),...[0,1,2].map(j=>Math.abs(a[k+j]*a[k+3]-b[k+j]*b[k+3])/255));
+  if(delta>8){
+   changed++;assert(y>290&&y<432,'head or feet changed at '+x+','+y);
+   assert(x>185&&x<455,'tail or far head changed at '+x+','+y);
+  }
+ }
+ assert(changed>100);
 });

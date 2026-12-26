@@ -322,3 +322,22 @@ a regular 30 Hz grid; the async scheduler skips missed samples rather
 than queuing backlogs. Actual cadence depends on device render speed.
 Authored action seams remain preserved, as do the original artwork,
 head controller, legacy mode, planted paws, and action scheduling.
+
+### Stage 13 localized breathing refinement
+
+Expressive standing poses now use independent, phase-offset rib and belly
+expansion channels with a slightly faster inhalation than exhalation.
+The neutral torso curve, collar, tail wave, and all head transforms remain
+unchanged; only opt-in live breathing adds small local contour offsets
+and chest-bib expansion below the collar. Breathing no longer repeatedly
+compresses shoulder or hip joints. A separate seeded, occasional load
+shift is bounded to 1.5 model units at the shoulder and 1.25 at the hip,
+and only the load shift requires leg IK. The stationary expression pause
+returns to the exact existing idle PNG. The feature remains stylized
+two-dimensional breathing, not a physical ribcage simulation.
+
+The existing renderer has a zero-default breathing parameter: legacy
+animations, the Stage 10 cached pack, and live mode with expressions
+disabled render as before. Regression tests check respiratory rhythm,
+bounded deformation, no motion at fixed paw/head targets, visible
+torso-only pixel changes, and neutral render identity.
