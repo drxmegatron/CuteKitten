@@ -76,6 +76,22 @@ kitten holds a pose. CPU is relative to one logical processor and RAM is the
 Windows working set. Both readings cover the preview process. The preview
 keeps its session data in memory.
 
+## Stage 18 connected adventures
+
+With the silver coat, roaming, desktop awareness, intelligent exploration,
+autonomous exploration, climbing and icon stepping stones enabled, use
+`explore now` or wait for an eligible trip. The planner checks up to five
+outbound hops and their return arcs. The kitten can jump from an icon to a
+window top, visit a nearby top, retrace its steps and approach a climb from
+the floor. A climb needs a clear return corridor and enough energy. Existing
+single-mode adventures remain available when a mixed route is unavailable.
+
+In the preview, **Connected Adventure** uses a seeded three-icon scene and
+shortens the summit rest to three seconds. **Moving obstacle** moves the
+window out of reach, **Interrupted climb** removes the wall during ascent,
+and **Lost landing** removes a perch during a jump. The Node readout samples
+the active rendering worker separately, using the same units as the preview.
+
 ## Credits
 
 See ASSET_CREDITS.txt, HEAD_ASSET_CREDITS_v6.4.3.txt and

@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes
 import math
 import os
+import random
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -12,11 +13,15 @@ from brain import PetState
 from desktop_icons import perches
 from desktop_world import FOOT, HALF, WindowRect, surfaces_from_rects
 from icon_explore import IconTrip
+from connected import ConnectedTrip
 from motion import CLIPS, Motion
 from pet import JUMP_CONTACT, Pet
 
 
-TITLE = "Cute Kitten | Developer Testing Mode (Stage 17)"
+TITLE = "Cute Kitten | Developer Testing Mode (Stage 18)"
+CONNECTED = ("Connected Adventure", "Moving obstacle", "Interrupted climb", "Lost landing")
+TOWER = WindowRect(3, 410, 350, 790, 648)
+STONES = ((148, 556, 244, 598), (168, 470, 264, 512), (197, 385, 293, 427))
 WORK = (0, 0, 820, 648)
 LEDGE = WindowRect(1, 410, 530, 790, WORK[3])
 ADVENTURE_WINDOW = WindowRect(2, 350, 350, 760, WORK[3])
@@ -56,8 +61,10 @@ class PreviewGeometry:
 class PreviewIcons:
     """Validate fixed icon rectangles through the production perch filter."""
 
+    raw = TEST_ICONS
+
     def scan(self, now, work, rects, enabled):
-        return perches(TEST_ICONS, work, rects) if enabled else []
+        return perches(self.raw, work, rects) if enabled else []
 
     def clear(self):
         pass
@@ -88,12 +95,38 @@ class ProcessMetrics:
             counters = MemoryCounters()
             counters.cb = ctypes.sizeof(counters)
 
-            def working_set():
-                if memory(process, ctypes.byref(counters), counters.cb):
+            def working_set(handle=process):
+                if memory(handle, ctypes.byref(counters), counters.cb):
                     return counters.working_set / (1024 ** 2)
                 return None
 
             self.get_memory = working_set
+            self.kernel = kernel
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.c_void_p]*4
+            self.previous_worker = None
+
+    def worker_stats(self, worker, now):
+        proc = worker.process if worker else None
+        if not proc or not self.get_memory:
+            return "Node idle"
+        handle = self.kernel.OpenProcess(0x410, False, proc.pid)
+        if not handle:
+            return "Node unavailable"
+        try:
+            times = [ctypes.c_ulonglong() for _ in range(4)]
+            ram = self.get_memory(handle)
+            if ram is None or not self.kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+                return "Node unavailable"
+            cpu = (times[2].value + times[3].value) / 1e7
+            previous = self.previous_worker
+            self.previous_worker = proc.pid, now, cpu
+            usage = "…" if not previous or previous[0] != proc.pid else (
+                f"{100*(cpu-previous[2])/(now-previous[1]):.1f}%")
+            return f"Node CPU {usage}   RAM {ram:.1f} MiB"
+        finally:
+            self.kernel.CloseHandle(handle)
 
     def sample(self, now):
         elapsed = now - self.sampled_at
@@ -111,7 +144,9 @@ class DeveloperPreview(Pet):
         self.metrics = ProcessMetrics()
         self.landing_at = None
         self.previous_visual = None
+        self.previous_animation = None
         self.rig_requested = False
+        self.scenario = None
         super().__init__(root, state=PreviewState())
         self.start_test("reset")
 
@@ -119,6 +154,8 @@ class DeveloperPreview(Pet):
         self.root.title(TITLE)
         content = ttk.Frame(self.root, padding=12)
         content.pack()
+        self.worker_label = ttk.Label(content, text="Node idle")
+        self.worker_label.pack(anchor="e")
         ttk.Label(content, text="Developer Testing Mode",
                   font=("Segoe UI", 16, "bold")).pack(anchor="w")
 
@@ -127,7 +164,7 @@ class DeveloperPreview(Pet):
         self.fps_label = ttk.Label(metrics, width=18, text="FPS  …")
         self.cpu_label = ttk.Label(metrics, width=22, text="Preview CPU  …")
         self.ram_label = ttk.Label(metrics, width=23, text="Preview RAM  …")
-        self.animation_label = ttk.Label(metrics, text="Animation  Initializing")
+        self.animation_label = ttk.Label(metrics, width=43, text="Animation  Initializing")
         for label in (self.fps_label, self.cpu_label, self.ram_label, self.animation_label):
             label.pack(side="left")
 
@@ -168,6 +205,11 @@ class DeveloperPreview(Pet):
             controls.columnconfigure(column, weight=1)
             ttk.Button(controls, text=label, command=lambda test=test: self.start_test(test)
                        ).grid(row=row, column=column, sticky="ew", padx=2, pady=2)
+        scenarios = ttk.Frame(content)
+        scenarios.pack(fill="x")
+        for name in CONNECTED:
+            ttk.Button(scenarios, text=name, command=lambda name=name: self.start_test(name)
+                       ).pack(side="left", expand=True, fill="x", padx=2)
         self.scenario_label = ttk.Label(content, wraplength=width)
         self.scenario_label.pack(fill="x")
         self.message_label = ttk.Label(content, wraplength=width)
@@ -226,21 +268,35 @@ class DeveloperPreview(Pet):
         self.landing_at = None
         self.rig_requested = False
         self.problem = self.bubble = ""
-        self.motion = Motion(now)
+        self.scenario = test
+        self.summit = None
+        self.changed = False
+        connected = test in CONNECTED
+        self.motion = Motion(now, random.Random(18) if connected else None)
+        if connected:
+            self.state.data["explore_visits"] = [0]*9
+            self.state.data["temperament"] = 100
+        self.icons.raw = STONES if connected else TEST_ICONS
+        self.canvas.delete("fixture")
         self.motion.first = False
         self.motion.direction = 1
         self.head.fixed = None
-        explore = test in ("explore", "adventure", "icons")
+        explore = connected or test in ("explore", "adventure", "icons")
         self.state.data.update(energy=100, fullness=100,
-                               edge_climb=test in ("climb", "adventure"),
+                               edge_climb=connected or test in ("climb", "adventure"),
                                live_rig=False, desktop_explore=explore,
-                               icon_explore=test == "icons")
+                               icon_explore=connected or test == "icons")
         self.windows.rects = (ADVENTURE_WINDOW if test == "adventure" else LEDGE,)
         for tag, visible in (("ledge", test != "adventure"),
                              ("adventure", test == "adventure"), ("icons", test == "icons")):
-            self.canvas.itemconfigure(tag, state="normal" if visible else "hidden")
+            self.canvas.itemconfigure(tag, state="normal" if visible and not connected else "hidden")
+        if connected:
+            self.windows.rects = (TOWER,)
+            self.draw_fixture()
+            self.icon_due = self.climb.window_due = now
+            self.climb.due = now + 100
         w = self.world
-        w.x = {"climb": 212, "icons": 261}.get(test, START_X)
+        w.x = 261 if connected else {"climb": 212, "icons": 261}.get(test, START_X)
         w.snap_ground()
         w.landed = False
         w.sync(self.work(), self.desktop_platforms(now, force=True), now)
@@ -252,7 +308,7 @@ class DeveloperPreview(Pet):
             self.icon_due = now
         self.x, self.y = w.x - HALF, w.y - FOOT
 
-        scenario = {
+        scenario = test if connected else {
             "reset": "Choose a test. Each button starts a fresh scene.",
             "walk": "Walk across the floor using the original walk cycle.",
             "run": "Run across the floor using the original run cycle.",
@@ -285,6 +341,34 @@ class DeveloperPreview(Pet):
         elif test == "rig":
             self.live.demo = self.rig_requested = self.state.data["live_rig"] = True
         self.prompt()
+
+    def draw_fixture(self):
+        self.canvas.delete("fixture")
+        for rect in self.windows.rects:
+            self.canvas.create_rectangle(rect.left, rect.top, rect.right, rect.bottom,
+                                         fill="#d7e2ee", outline="#526a83", tags="fixture")
+        for box in self.icons.raw:
+            self.canvas.create_rectangle(*box, fill="#bedbd5", outline="#39786d", tags="fixture")
+        self.canvas.tag_lower("fixture", self.sprite)
+
+    def change_scene(self):
+        if self.changed or self.scenario not in CONNECTED:
+            return
+        route = self.route
+        if self.scenario == "Interrupted climb" and self.climb.active and self.climb.active.rise > 45:
+            self.windows.rects = ()
+        elif isinstance(route, ConnectedTrip) and route.index == 2:
+            if self.scenario == "Moving obstacle" and not self.world.flight:
+                self.windows.rects = (WindowRect(3, 480, 350, 800, 648),)
+            elif self.scenario == "Lost landing" and self.world.flight:
+                self.icons.raw = STONES[:2]
+            else:
+                return
+        else:
+            return
+        self.changed = True
+        self.draw_fixture()
+        self.scenario_label.configure(text=self.scenario + " · geometry changed")
 
     def physics_tick(self, now, data):
         # Hold the exact contact point for the existing jump clip's recovery
@@ -320,6 +404,9 @@ class DeveloperPreview(Pet):
             return f"Landing · frame {frame}"
         if self.world.flight:
             clip = "Jump airborne" if self.world.flight.kind == "jump" else "Falling"
+        if isinstance(self.route, ConnectedTrip):
+            state = "Retreat" if self.route.recovering else "Connected"
+            return f"{state} · {clip.capitalize()} · {frame}"
         if isinstance(self.route, IconTrip):
             return f"Icon trip · {clip.capitalize()} · frame {frame}"
         if clip == "head643":
@@ -328,19 +415,31 @@ class DeveloperPreview(Pet):
 
     def step(self):
         now = time.monotonic()
+        self.change_scene()
+        if self.scenario in CONNECTED and self.world.support and self.world.support == self.summit:
+            self.motion.decide = now + 2
+        ascending = self.climb.active and self.climb.active.style == "ledge"
         if not self.state.data["desktop_explore"] and self.motion.clip == "idle":
             # The regular scheduler remains active for the exploration test.
             self.motion.decide = now + 7
         super().step()
+        if ascending and not self.climb.active and self.world.support and self.world.support.id > 0:
+            self.summit = self.world.support
+            if self.scenario in CONNECTED:
+                self.world.next_explore = now + 3
         if self.rig_requested and not (self.live.demo or self.live.active):
             self.rig_requested = self.state.data["live_rig"] = False
         visual = (self.last_stamp, self.last_eye_stamp, self.last_geometry)
         if visual != self.previous_visual:
             self.metrics.frames += 1
             self.previous_visual = visual
-        self.animation_label.configure(text=f"Animation  {self.animation_state()}")
+        animation = self.animation_state()
+        if self.previous_animation != animation:
+            self.animation_label.configure(text=f"Animation  {animation}")
+            self.previous_animation = animation
         sample = self.metrics.sample(time.monotonic())
         if sample is not None:
+            self.worker_label.configure(text=self.metrics.worker_stats(self.climb.worker or self.live.worker, now))
             fps, cpu, ram = sample
             self.fps_label.configure(text=f"FPS  {fps:.1f}")
             self.cpu_label.configure(text=f"Preview CPU  {cpu:.1f}%")

@@ -20,6 +20,7 @@ from support import session, interpreter
 from desktop_world import World, Win32Windows, IconPerch, FOOT, HALF, MAX_SIDE
 from desktop_icons import IconReader
 from icon_explore import IconTrip, plan as plan_icon_trip
+from connected import ConnectedTrip
 from exploration import ExplorationMap
 from intelligent_explore import Journey, remember, choose_window_climb
 from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
@@ -1387,7 +1388,11 @@ class Pet:
         gx=gy=0
         if active:
             try:
-                px,py=(self.toy.ball,self.toy.floor-13) if self.toy else self.pointer()
+                if isinstance(self.route,ConnectedTrip) and self.route.index<len(self.route.stops):
+                    destination,px=self.route.stops[self.route.index]
+                    py=destination.top-90
+                else:
+                    px,py=(self.toy.ball,self.toy.floor-13) if self.toy else self.pointer()
                 if (px,py)==(-1,-1):
                     raise ValueError("Pointer not on screen")
                 # Head is on the forward side of the original sprite.
@@ -1575,6 +1580,14 @@ class Pet:
 
     def begin_exploration(self,now,d,force=False):
         w=self.world;c=getattr(self,"climb",None)
+        if (c and d.get("icon_explore") and d.get("edge_climb")
+                and (force or now>=max(self.icon_due,c.window_due))
+                and self.can_explore(d,require_idle=True) and self.can_climb(d,starting=True)):
+            trip=ConnectedTrip.begin(w,self.windows.rects,d,self.motion.rng,now,self.interaction_id)
+            if trip:
+                self.route=trip
+                self.icon_due=now+120
+                return True
         if self.begin_icon_trip(now,d,force=force):return True
         # Existing opt-in gates; the automatic planner never calls an LLM.
         if c and self.can_explore(d,require_idle=True) and self.can_climb(d,starting=True,from_window=bool(w.support and w.support.id)):
@@ -1605,6 +1618,12 @@ class Pet:
         icon_trip=isinstance(journey,IconTrip)
         action,wp=(journey.next(w,d,self.motion.rng,now,self.interaction_id,self.windows.rects)
                    if icon_trip else journey.next(w,d,self.motion.rng,now,self.interaction_id))
+        if action=="look":
+            self.motion.stop_walking(now)
+            target=journey.stops[journey.index][1] if abs(wp.x-w.x)<=3 else wp.x
+            self.motion.direction=1 if target>=w.x else -1
+            self.motion.decide=now+2
+            return None
         if action=="prepare":
             self.motion.stop_walking(now);self.motion.enter("idle",now)
             self.motion.direction=1 if wp.x>=w.x else -1
@@ -1634,6 +1653,12 @@ class Pet:
                 remember(d,self.work(),(journey.high.lo+journey.high.hi)/2,journey.high.top)
             remember(d,self.work(),w.x,w.y)
             self.route=None;self.motion.stop_walking(now)
+            if isinstance(journey,ConnectedTrip) and not journey.recovering and d["energy"]>=65:
+                plan=choose_window_climb(w,self.windows.rects,d,self.motion.rng)
+                if plan and self.climb.start_ledge(w,self.windows.rects,plan[3],now,
+                        self.interaction_id,target=plan[1],autonomous=True):
+                    self.save()
+                    return None
             self.motion.next_sit_view="sit_front";self.motion.request("sit",now,auto=True)
             w.next_explore=now+self.motion.rng.uniform(35,65)
             self.save()
@@ -1651,6 +1676,7 @@ class Pet:
             # Never let normal roam/idle animations balance on a tiny perch.
             w.drop(now,w.x,w.y)
         if w.flight and not had_flight:
+            if isinstance(self.route,ConnectedTrip):self.route=None
             self.stop_toy(now)
             if not isinstance(self.route,Journey):self.route=None
             self.air_started=now;self.air_kind="fall";self.air_action=None
@@ -1676,7 +1702,10 @@ class Pet:
             if action and not (self.focus_end and action in ("walk","run","jump","chase","play")):
                 self.motion.request(action,now)
             elif isinstance(self.route,Journey):
-                if isinstance(self.route,IconTrip):self.route.landed(now,w)
+                if isinstance(self.route,IconTrip):
+                    self.route.landed(now,w)
+                    if isinstance(self.route,ConnectedTrip) and w.support.id>0:
+                        self.route.ready_at=now+self.motion.rng.uniform(1.6,3.2)
                 else:self.route.landed(now)
             elif not self.focus_end and not d["quiet"]:
                 self.motion.next_sit_view="sit_front"

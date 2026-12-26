@@ -11,9 +11,10 @@ FOOD=45
 
 def center(p):return (p.lo+p.hi)/2
 
-def arc_clear(w,rects,x,y,tx,target):
+def arc_clear(w,rects,x,y,tx,target,*,source=None):
     dy=target.top-y
-    if abs(dy)>MAX_RISE or abs(tx-x)>MAX_SIDE:return False
+    transfer = source is not None and (source.id > 0 or target.id > 0)
+    if abs(dy)>MAX_RISE or abs(tx-x)>(340 if transfer else MAX_SIDE):return False
     apex=max(w.work[1]+AIR_CLEARANCE,min(y,target.top)-65)
     if apex>=min(y,target.top)-4:return False
     vy=-sqrt(2*GRAVITY*(y-apex))
@@ -26,7 +27,11 @@ def arc_clear(w,rects,x,y,tx,target):
         px=x+(tx-x)*u/duration;py=y+vy*u+.5*GRAVITY*u*u
         pad=abs(tx-x)/24+2;vpad=(abs(vy)+GRAVITY*duration)*duration/24+2
         box=(px-105-pad,py-173-vpad,px+105+pad,py+vpad)
-        if any(box[0]<r.right and box[2]>r.left and box[1]<r.bottom and box[3]>r.top for r in rects):return False
+        for r in rects:
+            if transfer and r.id in (source.id,target.id):
+                if r.left < px < r.right and py > r.top + 1:return False
+            elif box[0]<r.right and box[2]>r.left and box[1]<r.bottom and box[3]>r.top:
+                return False
     # Existing ledges could catch a descending arc before its intended target.
     for p in w.surfaces:
         if isinstance(p,IconPerch) or p==target or not apex<=p.top<target.top:continue
@@ -62,6 +67,9 @@ def plan(w,rects,data,rng):
     return max(options,key=lambda x:x[0],default=None)
 
 class IconTrip(Journey):
+    def clear(self,w,rects,source,x,target,tx):
+        return arc_clear(w,rects,x,source.top,tx,target)
+
     def __init__(self,choice,w,now,token):
         super().__init__(None,now,token)
         _,self.launch,path=choice
@@ -86,12 +94,12 @@ class IconTrip(Journey):
         # as the next hop. Never knowingly continue upward into a dead end.
         signature=(self.index,tuple(rects),tuple(w.surfaces))
         if signature!=self.route_geometry:
-            sx,sy=w.x,w.y
+            sx,source=w.x,w.support
             for dest,tx in self.stops[self.index:]:
-                if not arc_clear(w,rects,sx,sy,tx,dest):return 'abort',None
-                sx,sy=tx,dest.top
+                if not self.clear(w,rects,source,sx,dest,tx):return 'abort',None
+                sx,source=tx,dest
             self.route_geometry=signature
-        if not arc_clear(w,rects,w.x,w.y,x,p):return 'abort',None
+        if not self.clear(w,rects,w.support,w.x,p,x):return 'abort',None
         # Revalidate after the anticipation, before launch.
         if self.prepare_at is None:self.prepare_at=now
         if now-self.prepare_at<.38:return 'prepare',Waypoint('jump',x,p)
