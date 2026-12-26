@@ -20,6 +20,7 @@ from support import session, interpreter
 from desktop_world import World, Win32Windows, FOOT, HALF, MAX_SIDE
 from exploration import ExplorationMap
 from intelligent_explore import Journey, remember
+from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
 from play_world import ToyGame, release_velocity
 from coats import CoatPack, STYLES, LABELS, ROOT as COAT_ROOT
 from screen_bounds import geometry, clamp_top
@@ -64,6 +65,7 @@ class Pet:
         self.motion=Motion(time.monotonic())
         self.lifelike=LifelikePlayer(time.monotonic())
         self.live=LivePlayer(time.monotonic())
+        self.climb=EdgeClimber(time.monotonic())
         self.windows=Win32Windows()
         self.world=None
         self.air_action=None
@@ -314,6 +316,7 @@ class Pet:
 
     def desktop_command(self,cmd):
         if cmd in ("desktop on","desktop off"):
+            self.cancel_climb(time.monotonic())
             self.interaction_id+=1
             self.stop_toy()
             on=cmd.endswith("on")
@@ -409,6 +412,7 @@ class Pet:
         return True
 
     def perform(self, action):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         now=time.monotonic()
@@ -432,6 +436,7 @@ class Pet:
         self.prompt()
 
     def stroll(self):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         if self.world and self.world.flight:
@@ -446,6 +451,7 @@ class Pet:
         self.prompt()
 
     def chase(self):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         if self.world and self.world.flight:
@@ -460,6 +466,7 @@ class Pet:
         self.prompt()
 
     def press(self, event):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         self.interaction_id+=1
@@ -531,6 +538,7 @@ class Pet:
         self.prompt()
 
     def dock(self):
+        self.cancel_climb(time.monotonic())
         self.interaction_id+=1
         self.stop_toy()
         self.route=None
@@ -546,6 +554,7 @@ class Pet:
         self.position()
 
     def focus(self,minutes=None):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         now=time.monotonic()
@@ -575,6 +584,7 @@ class Pet:
         self.prompt()
 
     def run_plan(self,actions):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         if self.world and self.world.flight:return "Wait until I land before starting a story."
@@ -632,6 +642,8 @@ class Pet:
         for label,key in [("Roaming","roam"),("Quiet mode","quiet"),("Always on top","topmost"),("Eye tracking","tracking"),("v6.4.3 head tracking","head_tracking"),("Local AI","ai")]:
             m.add_command(label=label+": "+("ON" if self.state.data[key] else "OFF"),command=lambda k=key:self.toggle(k))
         m.add_command(label="Desktop awareness: "+("ON" if self.world else "OFF"),command=lambda:self.say(self.desktop_command("desktop off" if self.world else "desktop on"),5,True))
+        m.add_command(label="Screen-edge climbing: "+("ON" if self.state.data.get("edge_climb",False) else "OFF"),command=lambda:self.say(self.climb_command("climb off" if self.state.data.get("edge_climb",False) else "climb on"),5,True))
+        m.add_command(label="Try screen-edge climb",command=lambda:self.say(self.climb_command("climb demo"),5,True))
         m.add_command(label="Explore reachable locations",command=lambda:self.say(self.desktop_command("explore now"),5,True))
         m.add_command(label="Intelligent exploration: "+("ON" if self.state.data.get("intelligent_explore",True) else "OFF"),command=lambda:self.say(self.desktop_command("intelligent off" if self.state.data.get("intelligent_explore",True) else "intelligent on"),5,True))
         m.add_command(label="Inspect exploration routes",command=lambda:self.say(self.desktop_command("desktop map"),8,True))
@@ -673,6 +685,7 @@ class Pet:
             pass
 
     def resume(self):
+        self.cancel_climb(time.monotonic())
         self.stop_toy()
         self.route=None
         now=time.monotonic()
@@ -704,6 +717,8 @@ class Pet:
 
     def command(self,text):
         cmd=normalize(text)
+        if cmd in ("climb on","climb off","climb left","climb right","climb demo"):
+            return self.climb_command(cmd)
         if cmd in ("live on","live off","live demo","live observe","live stretch","live probe","live stalk","live pounce","live idle","live expressions on","live expressions off"):
             return self.live_command(cmd)
         if cmd in ("lifelike on","lifelike off","lifelike demo"):
@@ -802,6 +817,7 @@ class Pet:
             self.resume()
             return "Roaming enabled. Quiet and focus are off."
         if cmd=="stop":
+            self.cancel_climb(time.monotonic())
             self.stop_toy()
             self.route=None
             self.interaction_id+=1
@@ -1020,7 +1036,7 @@ class Pet:
         return "Lifelike routine queued for a safe idle moment." if cmd=="lifelike demo" else "Lifelike motion on."
 
     def body_active(self):
-        return bool(getattr(getattr(self,"lifelike",None),"active",None) or
+        return bool(self.climb_active() or getattr(getattr(self,"lifelike",None),"active",None) or
                     getattr(getattr(self,"live",None),"active",None))
 
     def body_context(self,d,air,toy,player,enabled):
@@ -1321,6 +1337,97 @@ class Pet:
             if not self.closed and self.timer is None:
                 self.timer=self.root.after(min(1500,100*self.failures),self.tick)
 
+    def climb_active(self):
+        return bool(getattr(getattr(self,"climb",None),"active",None))
+
+    def can_climb(self,d,starting=False):
+        w=self.world
+        return bool(w and not w.flight and self.drag is None and not self.dragged
+            and d.get("edge_climb",False) and d.get("coat","silver")=="silver"
+            and d["roam"] and not d["quiet"] and not self.focus_end
+            and d["energy"]>=(50 if starting else 35) and d["fullness"]>=35
+            and self.toy is None and self.toy_pending is None and self.route is None
+            and not self.motion.sequence and not self.motion.chase_end and not self.motion.queued
+            and not self.motion.user_plan and not getattr(self.live,"active",None)
+            and not getattr(self.lifelike,"active",None)
+            and (not starting or w.support and w.support.id==0 and self.motion.clip=="idle"))
+
+    def cancel_climb(self,now):
+        if not self.climb_active():return
+        s=self.climb.active
+        w=self.world
+        self.climb.cancel(now,w)
+        if w and w.flight:
+            self.air_started=now;self.air_kind="fall";self.air_action=None
+        if self.motion.clip=="walk":self.motion.stop_walking(now)
+
+    def climb_command(self,cmd):
+        now=time.monotonic();d=self.state.data
+        if cmd in ("climb on","climb off"):
+            d["edge_climb"]=cmd.endswith("on")
+            if not d["edge_climb"]:self.cancel_climb(now)
+            self.save();self.prompt()
+            return "Screen-edge climbing "+("enabled." if d["edge_climb"] else "disabled.")
+        if not self.world:return "Type desktop on first."
+        if not d.get("edge_climb",False):return "Type climb on to enable experimental climbing."
+        if self.climb_active():return "I'm already on a climbing adventure."
+        if not self.can_climb(d,starting=True):return "Let me rest on the desktop floor before climbing."
+        w=self.world;work=self.work()
+        w.sync(work,self.windows.scan(now,work,force=True),now)
+        side=-1 if cmd=="climb left" else 1 if cmd=="climb right" else (-1 if w.x-w.ground.lo<w.ground.hi-w.x else 1)
+        if not self.climb.start(w,self.windows.rects,side,now,self.interaction_id):return "That edge is obstructed or has too little room."
+        return "I'll approach the edge, climb a little and return."
+
+    def climb_tick(self,now,d):
+        c=getattr(self,"climb",None);w=self.world
+        if c is None or w is None:return None
+        if not c.active:
+            if now<c.due or not d.get("desktop_explore",True) or not self.can_climb(d,starting=True):return None
+            side=-1 if w.x-w.ground.lo<w.ground.hi-w.x else 1
+            if min(w.x-w.ground.lo,w.ground.hi-w.x)>120:return None
+            self.windows.scan(now,self.work(),force=True)
+            if not c.start(w,self.windows.rects,side,now,self.interaction_id):c.due=now+45;return None
+        s=c.active
+        try:
+            # Always refresh anonymous window geometry; never move into a
+            # newly covered edge. The normal physics synchronizes on return.
+            work=self.work();self.windows.scan(now,work)
+            if work!=s.work or not self.can_climb(d) or not c.valid(w,self.windows.rects,self.interaction_id,now):
+                self.cancel_climb(now);return None
+            s.last_poll=now
+            if s.stage=="approach":
+                if self.motion.clip not in ("idle","walk"):self.cancel_climb(now);return None
+                if abs(w.x-s.x)>1e-6:
+                    direction=1 if s.x>w.x else -1
+                    if self.motion.clip!="walk" or self.motion.direction!=direction:
+                        self.motion.direction=direction;self.motion.request("walk",now)
+                    return None
+                self.motion.stop_walking(now);self.motion.enter("idle",now)
+                self.motion.direction=s.side;self.head.fixed=None
+                if not c.mount(now,w):self.cancel_climb(now);return None
+                w.support=None
+            self.motion.account(now,d);self.motion.last=now
+            frame=c.step(now)
+            if frame is None:return CLIMB_POLL
+            stamp=("edge_climb",frame.serial,s.side)
+            self.display_body_frame(stamp,frame.png,s.side)
+            # Only advance world/window position after the exact paired PNG.
+            w.x=s.x;w.y=s.floor-frame.rise
+            self.x=w.x-HALF;self.y=w.y-FOOT
+            if self.last_eye_stamp is not None:
+                self.canvas.itemconfigure(self.eye_sprite,state="hidden");self.last_eye_stamp=None;self.eye_photo=None
+            self.position()
+            if frame.done:
+                c.finish(now,w);d["energy"]=max(0,d["energy"]-3)
+                self.motion.enter("idle",now);self.motion.decide=now+6
+                self.save()
+            return CLIMB_POLL
+        except Exception:
+            self.cancel_climb(now);d["edge_climb"]=False
+            self.problem="Climb renderer unavailable; normal movement restored."
+            self.last_stamp=None;self.save()
+            return None
+
     def can_explore(self,d,require_idle=False):
         w=self.world
         return bool(w and w.support and not w.flight and self.drag is None
@@ -1412,6 +1519,7 @@ class Pet:
                 self.motion.request("sit",now,auto=True)
             w.next_explore=now+35
         self.x=w.x-HALF;self.y=w.y-FOOT
+        if self.climb_active():return None
         if isinstance(self.route,Journey):
             return self.exploration_tick(now,d)
         if self.route:
@@ -1494,6 +1602,12 @@ class Pet:
         if self.motion.chase_end or (d.get('tracking',True) and not d.get('quiet',False) and self.motion.clip in ('idle','sit')):
             px,py=self.root.winfo_pointerxy()
             cursor=(px-self.x-W/2,0 if self.world and self.world.support else py-self.y-H+90)
+        climb_delay=self.climb_tick(now,d)
+        if climb_delay is not None:
+            self.caption(now)
+            if now>=self.status_at:self.refresh_status();self.update_controls();self.status_at=now+.5
+            if self.timer is None and not self.closed:self.timer=self.root.after(max(5,math.ceil((now+climb_delay-time.monotonic())*1000)),self.tick)
+            return
         air=self.physics_tick(now,d)
         toy=None if air else self.toy_tick(now,d)
         # Live mode takes precedence; the cached mode remains a separate fallback.
@@ -1518,7 +1632,8 @@ class Pet:
             if self.motion.notice:self.say(self.motion.notice)
             if self.drag is None:
                 if self.world and surface:
-                    if isinstance(self.route,Journey):dx=self.route.limit_walk(self.world,dx)
+                    if self.climb_active():dx=self.climb.limit_walk(self.world,dx)
+                    elif isinstance(self.route,Journey):dx=self.route.limit_walk(self.world,dx)
                     hit=self.world.walk(dx)
                     self.x=self.world.x-HALF;self.y=self.world.y-FOOT
                     if hit and self.motion.clip in ("walk","run"):
@@ -1552,6 +1667,7 @@ class Pet:
         if self.closed:
             return
         self.closed=True
+        self.cancel_climb(time.monotonic())
         self.coats.close()
         self.lifelike.pack.close()
         self.live.cancel(time.monotonic())

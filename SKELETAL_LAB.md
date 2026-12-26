@@ -397,3 +397,33 @@ The right-click menu offers both controls. Existing `desktop on/off` and
 `explore on/off` still govern availability; desktop awareness is off by
 default. Original artwork, head tracking and all Stage 13 renderers are
 unchanged. Native laptop testing remains necessary.
+
+## Stage 15 — Live screen-edge climbing
+
+The existing screen-edge prototype is now wired to an **opt-in** desktop
+runtime. With desktop awareness on, Talk commands `climb on`,
+`climb left`, `climb right`, `climb demo`, and `climb off` (also
+right-click controls) enable a bounded excursion: walk to the edge
+using existing grounded movement, smoothly rotate into a stylized
+hop-to-grip/mount, climb with alternating planted paws, pause, reverse
+the gait downwards, and dismount into the exact original idle PNG.
+A six-stride excursion ascends about 97 pixels, not the full screen.
+When enabled, occasional attempts may also start during free idle
+time near an unobstructed edge. The original silver artwork and local
+head pose parameters are unchanged; the whole body rotates for climbing.
+
+The new Node renderer reuses the asynchronous single-flight worker.
+Python validates timing, phase, planted-paw count, exact expected
+vertical displacement and PNG dimensions before pairing the frame
+with the overlay position. Bounds and anonymous window geometry are
+rechecked throughout. Dragging, focus, quiet, disabled roaming, coat
+changes or changed geometry cancel safely; a raised pet uses existing
+fall physics. Missing Node/canvas disables climbing without disabling
+normal movement. Climbing is off by default and uses the existing
+Node setup; no new art or dependencies.
+
+This is a stylized side-view screen-edge motion, not a physical
+four-footed mount or a complete window-top transfer. Real window-side
+climbing, cresting/landing on a window, icon discovery and balancing
+remain separate stages. Native Windows ARM64 visual/performance
+testing is still required.

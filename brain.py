@@ -11,7 +11,7 @@ DATA = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share") / "Mi
 DEFAULT = dict(name="Ginger", owner="friend", energy=85, fullness=80,
                affection=40, pets=0, meals=0, focus_sessions=0, notes=[],
                ai=False, quiet=False, roam=True, lifelike_motion=False, live_rig=False, live_expressions=True, topmost=True, tracking=True,
-               ai_model=MODEL, focus_minutes=0, study_length=25, break_length=5, head_tracking=True, desktop_awareness=False, desktop_explore=True, intelligent_explore=True, explore_visits=[0]*9, explore_favorites=[0]*9, toy_auto=True, smooth_motion=True, gentle_throw=False, toy_hits=0, coat="silver", temperament=0, rest_zones=[0,0,0], active_hours=[0]*24)
+               ai_model=MODEL, focus_minutes=0, study_length=25, break_length=5, head_tracking=True, desktop_awareness=False, desktop_explore=True, intelligent_explore=True, edge_climb=False, explore_visits=[0]*9, explore_favorites=[0]*9, toy_auto=True, smooth_motion=True, gentle_throw=False, toy_hits=0, coat="silver", temperament=0, rest_zones=[0,0,0], active_hours=[0]*24)
 
 def clamp(n):
     return max(0, min(100, n))
