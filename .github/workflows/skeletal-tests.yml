@@ -10,6 +10,8 @@ on:
       - 'tools/test_skeletal_rig.cjs'
       - 'tools/ik_motion.cjs'
       - 'tools/test_ik_motion.cjs'
+      - 'tools/motion_sequence.cjs'
+      - 'tools/test_motion_sequence.cjs'
       - '.github/workflows/skeletal-tests.yml'
   workflow_dispatch:
 jobs:
@@ -20,4 +22,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs
+      - run: node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs

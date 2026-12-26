@@ -81,3 +81,29 @@ ffmpeg -framerate 30 -i ik_preview_frames/%04d.png -c:v libx264 -pix_fmt yuv420p
 ```
 The preview canvas is intentionally larger than the desktop sprite canvas to
 show root motion; runtime bounds integration is a later stage.
+
+## Stage 9: continuous stories and contact-safe transitions
+
+`tools/motion_sequence.cjs` composes the Stage 8 actions with a stationary
+observe/breathe action and a one-front-paw probe. A seeded story builder has
+three modes (curious, playful and relaxed) with different action choices,
+variable timing and probe paw/reach. The curious story transitions directly
+from the end of a crouched stalk to a crouched pounce preparation instead of
+standing between them. A bridge joins the landing pose to the next action.
+Transitions interpolate the actual procedural body and tail controls; all four
+limbs are re-solved against their calibrated lengths and unchanged world
+stance anchors. The builder rejects unsafe or incompatible stance joins.
+Short endpoint time-warps ease the action velocity down and back up without
+changing the internal trajectory. Secondary motion includes breathing,
+head tilt, blink, tail movement and an exploratory paw lift.
+
+These are preplanned offline stories, not adaptive desktop AI or arbitrary
+midair blending. Only compatible planted poses may be bridged. Stage 10
+still needs runtime scheduling, collision and Windows/ARM64 performance
+testing. No production sprite, artwork, renderer, or head tracker is modified.
+
+```
+node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs
+node tools/render_sequence_preview.cjs
+ffmpeg -framerate 30 -i sequence_preview_frames/%04d.png -c:v libx264 -pix_fmt yuv420p stage9.mp4
+```
