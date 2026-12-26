@@ -368,3 +368,32 @@ connected to Windows runtime. The normal kitten is unchanged.
 
 Run `python -m unittest test_exploration` and
 `node --test tools/test_climb_pose.cjs` for the new mapping and gait tests.
+
+## Stage 14B — Intelligent exploration runtime
+
+Within opt-in desktop awareness, intelligent exploration now chooses a
+reachable ordinary window/ground destination during free, sufficiently
+energetic idle time. It scores novelty, coarse favourite zones, height,
+travel cost and seeded curiosity. The graph is based on current native
+visible strips and excludes every experimental climb/icon/edge link.
+Executable jump anchors are inset from strip boundaries and reject arcs
+that would land on an intervening platform first. Native World.jump and
+World.step remain authoritative; walking is limited by actual animation
+travel, never teleported to a waypoint.
+
+A journey recalculates from the current stance when geometry changes
+or after a landing. Moving targets retain their relative offset when
+possible; a disappearing target allows one alternative destination.
+A bounded route budget, no-progress timeout and focus, quiet, drag,
+manual actions, hunger/tiredness and renderer/interaction priority can
+cancel exploration. Routes pause briefly on intermediate landings.
+Completed visits and petting associations are remembered in nine coarse
+screen zones in the existing local memory file, with bounded counters.
+No window titles, contents, coordinates or window handles are persisted.
+
+Talk: `explore now` requests a safe exploration, `intelligent on/off`
+switches between the new planner and the classic random platform chooser.
+The right-click menu offers both controls. Existing `desktop on/off` and
+`explore on/off` still govern availability; desktop awareness is off by
+default. Original artwork, head tracking and all Stage 13 renderers are
+unchanged. Native laptop testing remains necessary.

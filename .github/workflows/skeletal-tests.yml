@@ -27,6 +27,8 @@ on:
       - 'test_motion_redirect.py'
       - 'desktop_world.py'
       - 'exploration.py'
+      - 'intelligent_explore.py'
+      - 'test_intelligent_explore.py'
       - 'test_exploration.py'
       - 'tools/climb_pose.cjs'
       - 'tools/test_climb_pose.cjs'

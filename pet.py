@@ -19,6 +19,7 @@ from head_bridge import HeadBridge, HEAD_ART, PATCHES as HEAD_PATCHES
 from support import session, interpreter
 from desktop_world import World, Win32Windows, FOOT, HALF, MAX_SIDE
 from exploration import ExplorationMap
+from intelligent_explore import Journey, remember
 from play_world import ToyGame, release_velocity
 from coats import CoatPack, STYLES, LABELS, ROOT as COAT_ROOT
 from screen_bounds import geometry, clamp_top
@@ -330,6 +331,20 @@ class Pet:
             self.state.data["desktop_awareness"]=on
             self.save();self.prompt()
             return "Desktop awareness "+("enabled." if on else "disabled; normal movement restored.")
+        if cmd in ("intelligent on","intelligent off"):
+            on=cmd.endswith("on")
+            self.state.data["intelligent_explore"]=on
+            if not on and isinstance(self.route,Journey):
+                self.route=None;self.motion.stop_walking(time.monotonic())
+            self.save();self.prompt()
+            return "Intelligent exploration "+("enabled." if on else "disabled; classic exploration restored.")
+        if cmd=="explore now":
+            if not self.world:return "Type desktop on first."
+            if not self.can_explore(self.state.data,require_idle=True):return "Wait until I am standing, rested and free to explore."
+            now=time.monotonic()
+            self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
+            if not self.world.support or self.world.flight:return "My platform changed; wait until I land."
+            return "I'll explore a reachable spot." if self.begin_exploration(now,self.state.data) else "No safe new route from here."
         if cmd in ("explore on","explore off"):
             self.state.data["desktop_explore"]=cmd.endswith("on")
             self.save();self.prompt()
@@ -340,6 +355,7 @@ class Pet:
             if self.focus_end or self.state.data["quiet"]:return "Finish focus or quiet mode before exploring."
             if self.drag is not None or self.world.flight:return "Wait until I land or finish dragging."
             now=time.monotonic()
+            if isinstance(self.route,Journey):self.route=None;self.motion.stop_walking(now)
             self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
             if self.world.flight:return "My platform changed; wait for me to land."
             targets=self.world.targets(include_ground=cmd=="jump down")
@@ -405,6 +421,8 @@ class Pet:
             action="wake"
         self.interaction_id+=1
         self.head.fixed=None
+        if action=="pet" and self.world and self.world.support and not self.world.flight:
+            remember(self.state.data,self.work(),self.world.x,self.world.y,"explore_favorites")
         self.motion.request(action,now)
         text={"wake":"Mrrp! I'm awake.", "stretch":"Big stretch!",
               "run":"Zoomies!", "jump":"Up I go!", "sit":"I'll sit with you.",
@@ -614,6 +632,8 @@ class Pet:
         for label,key in [("Roaming","roam"),("Quiet mode","quiet"),("Always on top","topmost"),("Eye tracking","tracking"),("v6.4.3 head tracking","head_tracking"),("Local AI","ai")]:
             m.add_command(label=label+": "+("ON" if self.state.data[key] else "OFF"),command=lambda k=key:self.toggle(k))
         m.add_command(label="Desktop awareness: "+("ON" if self.world else "OFF"),command=lambda:self.say(self.desktop_command("desktop off" if self.world else "desktop on"),5,True))
+        m.add_command(label="Explore reachable locations",command=lambda:self.say(self.desktop_command("explore now"),5,True))
+        m.add_command(label="Intelligent exploration: "+("ON" if self.state.data.get("intelligent_explore",True) else "OFF"),command=lambda:self.say(self.desktop_command("intelligent off" if self.state.data.get("intelligent_explore",True) else "intelligent on"),5,True))
         m.add_command(label="Inspect exploration routes",command=lambda:self.say(self.desktop_command("desktop map"),8,True))
         m.add_command(label="Jump to nearby window",command=lambda:self.say(self.desktop_command("perch"),5,True))
         m.add_command(label="Play with ball",command=lambda:self.say(self.toy_command("ball"),4,True))
@@ -1301,6 +1321,59 @@ class Pet:
             if not self.closed and self.timer is None:
                 self.timer=self.root.after(min(1500,100*self.failures),self.tick)
 
+    def can_explore(self,d,require_idle=False):
+        w=self.world
+        return bool(w and w.support and not w.flight and self.drag is None
+            and self.toy is None and self.toy_pending is None
+            and d.get("desktop_explore",True) and d.get("intelligent_explore",True)
+            and d["roam"] and not self.blocked() and not d["quiet"]
+            and d["energy"]>=(45 if require_idle else 35) and d["fullness"]>=30
+            and not self.motion.sequence and not self.motion.chase_end and not self.motion.queued
+            and not self.motion.user_plan and not self.body_active()
+            and (not require_idle or self.motion.clip=="idle" and self.route is None))
+
+    def begin_exploration(self,now,d):
+        try:journey=Journey.begin(self.world,d,self.motion.rng,now,self.interaction_id)
+        except ValueError:journey=None
+        self.world.next_explore=now+28
+        if not journey:return False
+        self.route=journey
+        return True
+
+    def exploration_tick(self,now,d):
+        w=self.world;journey=self.route
+        if not self.can_explore(d):
+            self.route=None;self.motion.stop_walking(now);w.next_explore=now+18
+            return None
+        if self.motion.clip not in ("idle","walk"):
+            self.route=None;w.next_explore=now+18
+            return None
+        action,wp=journey.next(w,d,self.motion.rng,now,self.interaction_id)
+        if action=="wait":
+            self.motion.decide=max(self.motion.decide,now+1)
+            return None
+        if action=="walk":
+            direction=1 if wp.x>w.x else -1
+            if self.motion.clip!="walk" or self.motion.direction!=direction:
+                self.motion.direction=direction;self.motion.request("walk",now)
+            return None
+        if action=="jump":
+            if wp.surface in w.surfaces and self.start_flight(now,wp.surface,wp.x):
+                journey.launched(self.interaction_id);self.route=journey
+                return "jump",22,1/30
+            # Existing physics is the authority; a rejected step ends safely.
+            self.route=None;self.motion.stop_walking(now);w.next_explore=now+18
+            return None
+        if action=="arrived":
+            remember(d,self.work(),w.x,w.y)
+            self.route=None;self.motion.stop_walking(now)
+            self.motion.next_sit_view="sit_front";self.motion.request("sit",now,auto=True)
+            w.next_explore=now+self.motion.rng.uniform(35,65)
+            self.save()
+        elif action=="abort":
+            self.route=None;self.motion.stop_walking(now);w.next_explore=now+18
+        return None
+
     def physics_tick(self,now,d):
         """Return override (clip, frame, delay) while airborne; none on ledge."""
         w=self.world
@@ -1309,7 +1382,7 @@ class Pet:
         w.sync(self.work(),self.windows.scan(now,self.work(),force=bool(w.support and w.support.id and now-self.windows.last>=.16)),now)
         if w.flight and not had_flight:
             self.stop_toy(now)
-            self.route=None
+            if not isinstance(self.route,Journey):self.route=None
             self.air_started=now;self.air_kind="fall";self.air_action=None
             self.motion.stop_walking(now);self.motion.queued=None
         if w.flight:
@@ -1332,11 +1405,15 @@ class Pet:
             self.motion.enter("idle",now)
             if action and not (self.focus_end and action in ("walk","run","jump","chase","play")):
                 self.motion.request(action,now)
+            elif isinstance(self.route,Journey):
+                self.route.landed(now)
             elif not self.focus_end and not d["quiet"]:
                 self.motion.next_sit_view="sit_front"
                 self.motion.request("sit",now,auto=True)
             w.next_explore=now+35
         self.x=w.x-HALF;self.y=w.y-FOOT
+        if isinstance(self.route,Journey):
+            return self.exploration_tick(now,d)
         if self.route:
             target_id,launch,tx=self.route
             if self.blocked() or d["quiet"] or not w.support:
@@ -1359,6 +1436,11 @@ class Pet:
                 and not self.motion.sequence and not self.motion.chase_end
                 and now>=w.next_explore and not self.body_active()):
             w.next_explore=now+28
+            if self.route is not None:return None
+            if d.get("intelligent_explore",True):
+                if self.can_explore(d,require_idle=True) and self.begin_exploration(now,d):
+                    return self.exploration_tick(now,d)
+                return None
             targets=w.targets(include_ground=True)
             if targets:
                 target,x=self.motion.rng.choice(targets[:3])
@@ -1436,6 +1518,7 @@ class Pet:
             if self.motion.notice:self.say(self.motion.notice)
             if self.drag is None:
                 if self.world and surface:
+                    if isinstance(self.route,Journey):dx=self.route.limit_walk(self.world,dx)
                     hit=self.world.walk(dx)
                     self.x=self.world.x-HALF;self.y=self.world.y-FOOT
                     if hit and self.motion.clip in ("walk","run"):

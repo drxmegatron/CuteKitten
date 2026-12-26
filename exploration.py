@@ -42,20 +42,23 @@ def overlaps(a,b):
     return a[0]<b[2] and a[2]>b[0] and a[1]<b[3] and a[3]>b[1]
 
 class ExplorationMap:
-    def __init__(self,work,rects,x,y,support_id=0,icons=()):
+    def __init__(self,work,rects,x,y,support_id=0,icons=(),*,platforms=None,include_experimental=True):
         l,t,r,b=work
         if r-l<2*MARGIN or b-t<AIR_CLEARANCE+10:
             raise ValueError("Work area too small for Ginger")
         rects=list(rects)[:MAX_WINDOWS]
         self.work=work;self.points=[];self.links=[];self.adj={}
+        self.execution=not include_experimental
         ground=Surface(0,l-3,r+3,b-4)
-        surfaces=[ground,*surfaces_from_rects(rects,work)[:MAX_SURFACES]]
+        surfaces=[ground,*(surfaces_from_rects(rects,work) if platforms is None else [p for p in platforms if p.id!=0])[:MAX_SURFACES]]
         self.surfaces=surfaces
         self.origin=None
         # Each visible *strip* has its own identity, even when window ids match.
         groups=[]
         for i,s in enumerate(surfaces):
-            anchors={s.lo,s.hi,(s.lo+s.hi)/2,clamp(x,s.lo,s.hi)}
+            inset=min(8,(s.hi-s.lo)/2) if self.execution else 0
+            anchors={s.lo+inset,s.hi-inset,(s.lo+s.hi)/2,clamp(x,s.lo+inset,s.hi-inset)}
+            if s.id==support_id and s.contains(x) and abs(y-s.top)<=2:anchors.add(x)
             # Add ground approach anchors to every visible window side.
             for box in rects:
                 if not -MAX_CLIMB<=box.top-s.top<-MAX_RISE or not -20<=s.top-box.bottom<=MAX_RISE:continue
@@ -80,6 +83,7 @@ class ExplorationMap:
                 for source,dest in ((a,c),(c,a)):
                     if self.jump_ok(source,dest,surfaces):
                         self.add_link(source.id,dest.id,"jump",self.jump_cost(source,dest))
+        if not include_experimental:return
         # A proposed side climb must end at a visible, full-width ledge, begin
         # close to the wall's lower end, and have a clear exterior corridor.
         for idx,box in enumerate(rects):
@@ -140,7 +144,19 @@ class ExplorationMap:
         if apex>=top-4:return False
         vy=-sqrt(2*GRAVITY*(a.y-apex))
         duration=(-vy+sqrt(max(0,vy*vy+2*GRAVITY*dy)))/GRAVITY
-        return .25<=duration<=1.8
+        if not .25<=duration<=1.8:return False
+        if self.execution:
+            dest=surfaces[c.surface]
+            inset=min(3,(dest.hi-dest.lo)/2)
+            if dest.hi-dest.lo<4 or c.x<dest.lo+inset-1e-6 or c.x>dest.hi-inset+1e-6:return False
+            # Reject an arc that would actually hit a different ledge first.
+            vx=(c.x-a.x)/duration
+            for i,s in enumerate(surfaces):
+                if i==c.surface:continue
+                if s.top<c.y-1e-6 and s.top>=apex:
+                    cross=(-vy+sqrt(max(0,vy*vy+2*GRAVITY*(s.top-a.y))))/GRAVITY
+                    if 0<cross<duration and s.lo-1<=a.x+vx*cross<=s.hi+1:return False
+        return True
     @staticmethod
     def jump_cost(a,c):return 1+hypot(a.x-c.x,a.y-c.y)/135
     def routes(self,experimental=False):
