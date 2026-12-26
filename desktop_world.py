@@ -36,6 +36,14 @@ class Surface:
     def contains(self,x):return self.lo<=x<=self.hi
 
 @dataclass(frozen=True)
+class IconPerch(Surface):
+    """Small temporary virtual foothold; only explicit icon hops may land."""
+    @property
+    def lo(self):return (self.left+self.right)/2-4
+    @property
+    def hi(self):return (self.left+self.right)/2+4
+
+@dataclass(frozen=True)
 class WindowRect:
     id:int
     left:int
@@ -84,7 +92,8 @@ class Win32Windows:
                 ("GetWindowRect",[wintypes.HWND,ctypes.POINTER(wintypes.RECT)],wintypes.BOOL),
                 ("GetWindowThreadProcessId",[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)],wintypes.DWORD),
                 ("GetWindowLongW",[wintypes.HWND,ctypes.c_int],ctypes.c_long),
-                ("GetShellWindow",[],wintypes.HWND)):
+                ("GetShellWindow",[],wintypes.HWND),
+                ("GetClassNameW",[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int],ctypes.c_int)):
                 f=getattr(self.u,name);f.argtypes=args;f.restype=result
             self.d.DwmGetWindowAttribute.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
             self.d.DwmGetWindowAttribute.restype=ctypes.c_long
@@ -98,6 +107,9 @@ class Win32Windows:
         def visit(hwnd,_):
             try:
                 if hwnd==shell or not self.u.IsWindowVisible(hwnd) or self.u.IsIconic(hwnd):return True
+                # Explorer's desktop host is the background, not an occluder.
+                cls=ctypes.create_unicode_buffer(64)
+                if self.u.GetClassNameW(hwnd,cls,len(cls)) and cls.value in ("Progman","WorkerW"):return True
                 pid=wintypes.DWORD();self.u.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
                 if pid.value==os.getpid():return True
                 style=self.u.GetWindowLongW(hwnd,-20) # GWL_EXSTYLE
@@ -152,6 +164,9 @@ class World:
         if self.flight:return
         if self.support is None:return
         old=self.support
+        if isinstance(old,IconPerch):
+            if old in self.surfaces and old.contains(self.x):return
+            self.drop(now,self.x,self.y);return
         matches=[p for p in self.surfaces if p.id==old.id]
         # Preserve relative contact when the entire window moves, if still safe.
         if matches:
@@ -169,7 +184,7 @@ class World:
     def release(self,now,x,y,velocity=None):
         self.x=clamp(x,self.ground.lo,self.ground.hi);self.y=clamp(y,self.work[1]+AIR_CLEARANCE,self.ground.top)
         self.flight=None
-        options=[p for p in self.surfaces if p.contains(self.x) and abs(p.top-self.y)<=18]
+        options=[p for p in self.surfaces if not isinstance(p,IconPerch) and p.contains(self.x) and abs(p.top-self.y)<=18]
         if velocity and (abs(velocity[0])>100 or abs(velocity[1])>100):
             self.support=None
             vx,vy=velocity
@@ -183,6 +198,7 @@ class World:
         if self.flight:return []
         out=[]
         for p in self.surfaces:
+            if isinstance(p,IconPerch):continue
             if not include_ground and p.id==0:continue
             if self.support and p.id==self.support.id:continue
             tx=clamp(self.x,p.lo,p.hi)
@@ -205,7 +221,7 @@ class World:
         if not self.support or self.flight:return None
         choices=[]
         for p in self.surfaces:
-            if p.id==0 or p.id==self.support.id:continue
+            if isinstance(p,IconPerch) or p.id==0 or p.id==self.support.id:continue
             if not -MAX_RISE<=p.top-self.y<=0:continue
             tx=clamp(self.x,p.lo,p.hi)
             launch=clamp(tx,self.support.lo,self.support.hi)
@@ -247,6 +263,7 @@ class World:
             if f.vy+GRAVITY*u>=0 and y>=py:
                 hit=[]
                 for p in self.surfaces:
+                    if isinstance(p,IconPerch) and p!=f.destination:continue
                     if py-1e-6<=p.top<=y+1e-6:
                         frac=(p.top-py)/max(1e-6,y-py)
                         cross=f.previous_x+(x-f.previous_x)*clamp(frac,0,1)

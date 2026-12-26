@@ -17,7 +17,9 @@ from motion import Motion, ART, W, H as SPRITE_HEIGHT, CLIPS
 from gaze import Gaze, patch_info, display_clip, display_frame, mirrored_box
 from head_bridge import HeadBridge, HEAD_ART, PATCHES as HEAD_PATCHES
 from support import session, interpreter
-from desktop_world import World, Win32Windows, FOOT, HALF, MAX_SIDE
+from desktop_world import World, Win32Windows, IconPerch, FOOT, HALF, MAX_SIDE
+from desktop_icons import IconReader
+from icon_explore import IconTrip, plan as plan_icon_trip
 from exploration import ExplorationMap
 from intelligent_explore import Journey, remember, choose_window_climb
 from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
@@ -68,6 +70,8 @@ class Pet:
         self.live=LivePlayer(time.monotonic())
         self.climb=EdgeClimber(time.monotonic())
         self.windows=Win32Windows()
+        self.icons=IconReader()
+        self.icon_due=time.monotonic()+45
         self.world=None
         self.air_action=None
         self.route=None
@@ -141,11 +145,29 @@ class Pet:
     def work(self):
         return (self.x0,self.y0,self.x1,self.y1)
 
+    def desktop_platforms(self,now,force=False):
+        work=self.work()
+        ledges=self.windows.scan(now,work,force=force)
+        d=self.state.data
+        pads=self.icons.scan(now,work,self.windows.rects,
+            d.get("icon_explore",False) and d.get("desktop_explore",True)
+            and d.get("intelligent_explore",True) and self.world is not None)
+        return [*ledges,*pads]
+
+    def begin_icon_trip(self,now,d,force=False):
+        if not d.get("icon_explore",False) or (not force and now<self.icon_due):return False
+        if not self.can_explore(d,require_idle=True):return False
+        choice=plan_icon_trip(self.world,self.windows.rects,d,self.motion.rng)
+        if not choice:return False
+        self.route=IconTrip(choice,self.world,now,self.interaction_id)
+        self.icon_due=now+100
+        return True
+
     def enable_desktop(self):
         if not self.windows.ok:return False
         now=time.monotonic()
         self.world=World(self.work(),self.x+HALF,self.y+FOOT)
-        self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
+        self.world.sync(self.work(),self.desktop_platforms(now,force=True),now)
         self.world.next_explore=now+22
         self.x=self.world.x-HALF;self.y=self.world.y-FOOT
         return True
@@ -328,6 +350,7 @@ class Pet:
             if not on:
                 self.route=None
                 self.world=None
+                self.icons.clear()
                 self.air_action=None
                 self.air_started=None
                 self.air_kind=None
@@ -337,6 +360,23 @@ class Pet:
             self.state.data["desktop_awareness"]=on
             self.save();self.prompt()
             return "Desktop awareness "+("enabled." if on else "disabled; normal movement restored.")
+        if cmd in ("icons on","icons off","icons status","icons now"):
+            d=self.state.data;now=time.monotonic()
+            if cmd in ("icons on","icons off"):
+                on=cmd=="icons on"
+                if on and not self.icons.supported:return "Desktop icon discovery needs Windows."
+                d["icon_explore"]=on
+                if not on:
+                    self.icons.clear()
+                    if isinstance(self.route,IconTrip):self.route=None;self.motion.stop_walking(now)
+                self.save();return "Icon stepping stones enabled; scan takes a few seconds." if on else "Icon stepping stones disabled."
+            if not self.world or not d.get("icon_explore"):return "Type desktop on and icons on first."
+            if cmd=="icons now":
+                if not self.can_explore(d,require_idle=True):return "Wait until I am standing, rested and free to explore."
+                self.world.sync(self.work(),self.desktop_platforms(now,force=True),now)
+                return "I'll hop across the icons and return." if self.begin_icon_trip(now,d,force=True) else "No safe icon route yet; try exposed, larger desktop icons near the floor."
+            count=sum(isinstance(p,IconPerch) for p in self.world.surfaces)
+            return f"Icon stepping stones: {count} usable desktop items. No names read."
         if cmd in ("intelligent on","intelligent off"):
             on=cmd.endswith("on")
             self.state.data["intelligent_explore"]=on
@@ -349,7 +389,7 @@ class Pet:
             if not self.world:return "Type desktop on first."
             if not self.can_explore(self.state.data,require_idle=True):return "Wait until I am standing, rested and free to explore."
             now=time.monotonic()
-            self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
+            self.world.sync(self.work(),self.desktop_platforms(now,force=True),now)
             if not self.world.support or self.world.flight:return "My platform changed; wait until I land."
             return "I'll explore a reachable spot." if self.begin_exploration(now,self.state.data,force=True) else "No safe new route from here."
         if cmd in ("explore on","explore off"):
@@ -365,7 +405,7 @@ class Pet:
             if self.drag is not None or self.world.flight:return "Wait until I land or finish dragging."
             now=time.monotonic()
             if isinstance(self.route,Journey):self.route=None;self.motion.stop_walking(now)
-            self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
+            self.world.sync(self.work(),self.desktop_platforms(now,force=True),now)
             if self.world.flight:return "My platform changed; wait for me to land."
             if cmd=="jump down" and self.state.data.get("edge_climb",False) and self.state.data.get("coat","silver")=="silver" and self.world.support and self.world.support.id:
                 if not self.can_climb(self.state.data,starting=True,from_window=True):
@@ -401,11 +441,11 @@ class Pet:
             return ("Experimental route map (planning only): "
                     f"{summary['visible_ledges']} visible ledges, {summary['jump_reachable']} jump-reachable, "
                     f"{summary['additional_climb_ledges']} more via proposed climbs, "
-                    f"{summary['edge_attempts']} screen-edge attempts. Icon discovery is not enabled yet.")
+                    f"{summary['edge_attempts']} screen-edge attempts. "+("Icon stepping stones enabled." if self.state.data.get("icon_explore") else "Icon discovery is off."))
         if cmd=="desktop status":
             if not self.world:return "Desktop awareness off. Type desktop on."
-            where="airborne" if self.world.flight else "taskbar floor" if self.world.support and self.world.support.id==0 else "window ledge"
-            return f"Desktop awareness: {where}; {max(0,len(self.world.surfaces)-1)} visible ledges."
+            where="airborne" if self.world.flight else "taskbar floor" if self.world.support and self.world.support.id==0 else "desktop icon" if isinstance(self.world.support,IconPerch) else "window ledge"
+            return f"Desktop awareness: {where}; {sum(p.id>0 for p in self.world.surfaces)} visible ledges."
         return None
 
     def start_flight(self,now,target,x):
@@ -513,7 +553,7 @@ class Pet:
         if moved and self.world:
             now=time.monotonic()
             self.world.flight=None
-            self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
+            self.world.sync(self.work(),self.desktop_platforms(now,force=True),now)
             velocity=release_velocity(self.drag_samples,now) if self.state.data["gentle_throw"] else None
             if velocity and abs(velocity[0])>100:self.motion.direction=1 if velocity[0]>0 else -1
             self.world.release(now,self.x+HALF,self.y+FOOT,velocity)
@@ -660,6 +700,8 @@ class Pet:
         m.add_command(label="Climb onto window top (experimental)",command=lambda:self.say(self.climb_command("climb window"),5,True))
         m.add_command(label="Explore reachable locations",command=lambda:self.say(self.desktop_command("explore now"),5,True))
         m.add_command(label="Intelligent exploration: "+("ON" if self.state.data.get("intelligent_explore",True) else "OFF"),command=lambda:self.say(self.desktop_command("intelligent off" if self.state.data.get("intelligent_explore",True) else "intelligent on"),5,True))
+        m.add_command(label="Icon stepping stones: "+("ON" if self.state.data.get("icon_explore") else "OFF"),command=lambda:self.say(self.desktop_command("icons off" if self.state.data.get("icon_explore") else "icons on"),5,True))
+        m.add_command(label="Explore desktop icons",command=lambda:self.say(self.desktop_command("icons now"),5,True))
         m.add_command(label="Inspect exploration routes",command=lambda:self.say(self.desktop_command("desktop map"),8,True))
         m.add_command(label="Jump to nearby window",command=lambda:self.say(self.desktop_command("perch"),5,True))
         m.add_command(label="Play with ball",command=lambda:self.say(self.toy_command("ball"),4,True))
@@ -1433,7 +1475,7 @@ class Pet:
         if self.climb_active():return "I'm already on a climbing adventure."
         if not self.can_climb(d,starting=True):return "Let me rest on the desktop floor before climbing."
         w=self.world;work=self.work()
-        w.sync(work,self.windows.scan(now,work,force=True),now)
+        w.sync(work,self.desktop_platforms(now,force=True),now)
         side=-1 if cmd.endswith(" left") else 1 if cmd.endswith(" right") else (-1 if w.x-w.ground.lo<w.ground.hi-w.x else 1)
         if cmd.startswith("climb window"):
             direction=-1 if cmd.endswith(" left") else 1 if cmd.endswith(" right") else None
@@ -1511,6 +1553,7 @@ class Pet:
 
     def begin_exploration(self,now,d,force=False):
         w=self.world;c=getattr(self,"climb",None)
+        if self.begin_icon_trip(now,d,force=force):return True
         # Existing opt-in gates; the automatic planner never calls an LLM.
         if c and self.can_explore(d,require_idle=True) and self.can_climb(d,starting=True,from_window=bool(w.support and w.support.id)):
             if w.support.id:
@@ -1537,9 +1580,20 @@ class Pet:
         if self.motion.clip not in ("idle","walk"):
             self.route=None;w.next_explore=now+18
             return None
-        action,wp=journey.next(w,d,self.motion.rng,now,self.interaction_id)
+        icon_trip=isinstance(journey,IconTrip)
+        action,wp=(journey.next(w,d,self.motion.rng,now,self.interaction_id,self.windows.rects)
+                   if icon_trip else journey.next(w,d,self.motion.rng,now,self.interaction_id))
+        if action=="prepare":
+            self.motion.stop_walking(now);self.motion.enter("idle",now)
+            self.motion.direction=1 if wp.x>=w.x else -1
+            self.motion.account(now,d);self.motion.last=now
+            i=round(22*min(1,(now-journey.prepare_at)/.38))
+            return "jump",i,1/30
         if action=="wait":
             self.motion.decide=max(self.motion.decide,now+1)
+            if icon_trip and journey.landed_at is not None:
+                self.motion.account(now,d);self.motion.last=now
+                return "jump",min(70,49+round(21*max(0,now-journey.landed_at)/.65)),1/30
             return None
         if action=="walk":
             direction=1 if wp.x>w.x else -1
@@ -1554,6 +1608,8 @@ class Pet:
             self.route=None;self.motion.stop_walking(now);w.next_explore=now+18
             return None
         if action=="arrived":
+            if icon_trip and journey.completed_high:
+                remember(d,self.work(),(journey.high.lo+journey.high.hi)/2,journey.high.top)
             remember(d,self.work(),w.x,w.y)
             self.route=None;self.motion.stop_walking(now)
             self.motion.next_sit_view="sit_front";self.motion.request("sit",now,auto=True)
@@ -1568,7 +1624,10 @@ class Pet:
         w=self.world
         if w is None or self.drag is not None:return None
         had_flight=w.flight is not None
-        w.sync(self.work(),self.windows.scan(now,self.work(),force=bool(w.support and w.support.id and now-self.windows.last>=.16)),now)
+        w.sync(self.work(),self.desktop_platforms(now,force=bool(w.support and w.support.id>0 and now-self.windows.last>=.16)),now)
+        if isinstance(w.support,IconPerch) and not isinstance(self.route,IconTrip):
+            # Never let normal roam/idle animations balance on a tiny perch.
+            w.drop(now,w.x,w.y)
         if w.flight and not had_flight:
             self.stop_toy(now)
             if not isinstance(self.route,Journey):self.route=None
@@ -1595,7 +1654,8 @@ class Pet:
             if action and not (self.focus_end and action in ("walk","run","jump","chase","play")):
                 self.motion.request(action,now)
             elif isinstance(self.route,Journey):
-                self.route.landed(now)
+                if isinstance(self.route,IconTrip):self.route.landed(now,w)
+                else:self.route.landed(now)
             elif not self.focus_end and not d["quiet"]:
                 self.motion.next_sit_view="sit_front"
                 self.motion.request("sit",now,auto=True)
@@ -1751,6 +1811,7 @@ class Pet:
             return
         self.closed=True
         self.voice.cancel()
+        self.icons.clear()
         self.cancel_climb(time.monotonic())
         self.coats.close()
         self.lifelike.pack.close()

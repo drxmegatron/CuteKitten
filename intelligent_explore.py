@@ -4,7 +4,7 @@ No input injection or window content access.
 """
 from dataclasses import dataclass
 from exploration import ExplorationMap
-from desktop_world import clamp
+from desktop_world import clamp, IconPerch
 
 MAX_SECONDS=48
 MAX_REPLANS=16
@@ -23,7 +23,7 @@ def remember(data,work,x,y,kind="explore_visits"):
 
 def mapping(w):
     if not w.support or w.flight:return None
-    return ExplorationMap(w.work,[],w.x,w.y,w.support.id,platforms=w.surfaces,include_experimental=False)
+    return ExplorationMap(w.work,[],w.x,w.y,w.support.id,platforms=[p for p in w.surfaces if not isinstance(p,IconPerch)],include_experimental=False)
 
 def fingerprint(w):
     return (w.work,tuple((s.id,s.left,s.right,s.top,s.origin) for s in w.surfaces))
