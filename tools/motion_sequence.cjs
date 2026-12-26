@@ -116,4 +116,4 @@ function sequencePose(sequence,t){
 function drawSequence(ctx,sheet,sequence,t,x,y,size){
  const p=sequencePose(sequence,t);draw(ctx,sheet,p.m,x+p.body.x*size,y+p.body.y*size,size);return p;
 }
-module.exports={buildSequence,sequencePose,drawSequence,transitionPose,warp,anchor};
+module.exports={buildSequence,sequencePose,drawSequence,transitionPose,warp,anchor,actionSample:pose,actionDuration:lengthOf,offsetPose:offset};

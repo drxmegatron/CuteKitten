@@ -4,13 +4,15 @@
 'use strict';
 const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=Path2D;
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
-const {buildSequence,sequencePose}=require('./motion_sequence.cjs');
+const {MotionDirector,TARGETS,MAX_TRAVEL}=require('./motion_director.cjs');
 const {draw}=require('./full.js');
 const W=304,H=240,S=.58;
 const MOODS=new Set(['curious','playful','relaxed']);
 function validRequest(r){
  return r&&r.op==='render'&&Number.isSafeInteger(r.id)&&r.id>=0&&
-  Number.isInteger(r.seed)&&r.seed>=0&&r.seed<=0xffffffff&&MOODS.has(r.mood)&&Number.isFinite(r.t)&&r.t>=0&&r.t<=120;
+  Number.isInteger(r.seed)&&r.seed>=0&&r.seed<=0xffffffff&&MOODS.has(r.mood)&&Number.isFinite(r.t)&&r.t>=0&&r.t<=120&&
+  (r.limit===undefined||(Number.isFinite(r.limit)&&r.limit>=0&&r.limit<=MAX_TRAVEL))&&
+  (r.redirect===undefined||TARGETS.has(r.redirect));
 }
 async function createRenderer(){
  const sheet=await loadImage(path.join(__dirname,'kitten.png'));
@@ -20,11 +22,13 @@ async function createRenderer(){
  return function render(r){
   if(!validRequest(r))throw new RangeError('invalid pose request');
   if(!current||current.seed!==r.seed||current.mood!==r.mood)
-   current=buildSequence({seed:r.seed,mood:r.mood});
-  const seq=current,t=Math.min(r.t,seq.duration),p=sequencePose(seq,t);
+   current=new MotionDirector(r.seed,r.mood,r.limit??MAX_TRAVEL);
+  if(r.limit!==undefined&&r.limit!==current.limit)throw new RangeError('changed reserved travel');
+  const decision=r.redirect===undefined?null:current.redirect(r.redirect,r.t,r.id);
+  const t=Math.min(r.t,current.duration),p=current.sample(t);
   if(Object.values(p.chains).some(c=>c.reachError>1e-6))throw new RangeError('unreachable paw');
   let png=idle;
-  if(t>0&&t<seq.duration){
+  if(t>0&&t<current.duration){
    g.clearRect(0,0,c.width,c.height);o.clearRect(0,0,W,H);
    draw(g,sheet,p.m,W,H*2-10+p.body.y*2*S,2*S);
    o.drawImage(c,0,0,W*2,H*2,0,0,W,H);
@@ -38,8 +42,7 @@ async function createRenderer(){
    if(visible<1000)throw new RangeError('empty pose');
    o.putImageData(a,0,0);png=out.toBuffer('image/png');
   }
-  const distance=sequencePose(seq,seq.duration).body.x*S;
-  return {id:r.id,seed:r.seed,mood:r.mood,t,duration:seq.duration,distance,
+  return {id:r.id,seed:r.seed,mood:r.mood,t,duration:current.duration,distance:current.distance,revision:current.revision,decision,
    x:p.body.x*S,phase:p.segment.name,planted:Object.values(p.feet).every(f=>f.contact),
    png:png.toString('base64')};
  };

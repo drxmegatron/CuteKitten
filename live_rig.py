@@ -16,6 +16,8 @@ WORKER = Path(__file__).parent / "tools" / "live_rig_worker.cjs"
 MAX_TRAVEL = 160.0  # validated renderer contract; actual distance is in every reply
 FRAME_TIME = 1/24
 POLL = .012
+REDIRECT_TARGETS = frozenset(("observe","long_stretch","paw_probe","stalk","pounce"))
+MAX_REVISIONS = 2
 
 class RigWorker:
     """All potentially blocking pipe I/O and process startup run off the UI thread."""
@@ -97,6 +99,9 @@ class Scene:
     token: int
     distance: float
     last_poll: float
+    limit: float = MAX_TRAVEL
+    revision: int = 0
+    attempts: int = 0
     started: float | None = None
     duration: float | None = None
     last_t: float = -1
@@ -113,6 +118,8 @@ class LiveFrame:
     t: float
     png: bytes
     done: bool
+    revision: int = 0
+    decision: dict | None = None
 
 class LivePlayer:
     """One in-flight request. Pair each returned PNG with its exact solved root."""
@@ -128,6 +135,12 @@ class LivePlayer:
         self.last_mood=None
         self.due=now+25
         self.demo=False
+        self.redirect_target=None
+        self.redirect_automatic=False
+        self.last_decision=None
+        self.last_redirect_at=-math.inf
+        self.last_pointer=None
+        self.auto_reacted=False
 
     def ready(self,now):
         return self.demo or now>=self.due
@@ -135,6 +148,8 @@ class LivePlayer:
     def cancel(self,now,clear_demo=True):
         self.active=None
         self.pending=self.buffer=None
+        self.redirect_target=None
+        self.last_pointer=None
         self.last_x=None
         self.due=now+45
         if clear_demo:self.demo=False
@@ -145,7 +160,13 @@ class LivePlayer:
     def _request(self,now,t):
         s=self.active
         self.serial+=1
-        r=dict(op="render",id=self.serial,seed=s.seed,mood=s.mood,t=t)
+        r=dict(op="render",id=self.serial,seed=s.seed,mood=s.mood,t=t,limit=s.limit)
+        if self.redirect_target is not None and t>0 and s.revision<MAX_REVISIONS and s.attempts<4:
+            r["redirect"]=self.redirect_target
+            r["user"]=not self.redirect_automatic
+            self.redirect_target=None
+            self.last_redirect_at=now
+            s.attempts+=1
         self.pending=(r,now)
         self.worker.submit(r)
 
@@ -168,22 +189,77 @@ class LivePlayer:
             choices=[c for c in candidates if c[0]!=self.last_mood] or candidates
         weights={"curious":4,"playful":5 if d["affection"]>=60 else 2,"relaxed":3}
         mood,sign,distance=self.rng.choices(choices,weights=[weights[c[0]] for c in choices])[0]
-        self.active=Scene(mood,self.rng.getrandbits(32),sign,x,token,distance,now)
+        self.active=Scene(mood,self.rng.getrandbits(32),sign,x,token,distance,now,limit=distance)
+        self.redirect_target=None;self.last_decision=None;self.last_pointer=None
+        self.last_redirect_at=-math.inf;self.auto_reacted=False
         self.last_x=x;self.last_mood=mood;self.demo=False
         if self.worker is None:self.worker=self.factory()
         self._request(now,0.)
         return True
+
+    def request_redirect(self,now,target,automatic=False):
+        """Queue one latest intent; only the renderer decides the safe seam."""
+        s=self.active
+        if (s is None or target not in REDIRECT_TARGETS or s.revision>=MAX_REVISIONS
+            or s.attempts>=4 or now-self.last_redirect_at<.35
+            or (s.duration is not None and s.last_t>=s.duration-.06)):
+            return False
+        self.redirect_target=target
+        self.redirect_automatic=automatic
+        return True
+
+    def consider(self,now,d,pointer=None):
+        """A moving nearby pointer or falling needs can change an ongoing plan.
+        Absolute pointer movement is required; Ginger's own travel is not input.
+        Auto intent is limited to one per scene and never replaces a queued command.
+        """
+        s=self.active
+        previous=self.last_pointer
+        self.last_pointer=pointer
+        if (s is None or s.last_t<1.0 or self.auto_reacted or self.redirect_target
+            or s.revision>=MAX_REVISIONS or now-self.last_redirect_at<3):
+            return
+        target=None
+        if d["energy"]<30 or d["fullness"]<30:
+            target="observe"
+        elif s.mood!="relaxed" and d["energy"]<50:
+            target="long_stretch"
+        elif pointer is not None and previous is not None:
+            px,py,dist=pointer;ox,oy,old_dist=previous
+            if math.hypot(px-ox,py-oy)>=12 and old_dist>145 and dist<110:
+                target="observe"
+        if target and self.request_redirect(now,target,automatic=True):
+            self.auto_reacted=True
 
     def _validate(self,result,request):
         s=self.active
         if not isinstance(result,dict) or result.get("error") or any(result.get(k)!=request[k] for k in ("id","seed","mood")):
             raise ValueError("Mismatched live pose")
         t,duration,distance,x=(float(result[k]) for k in ("t","duration","distance","x"))
-        if not all(map(math.isfinite,(t,duration,distance,x))) or not 5<=duration<=40:
+        if not all(map(math.isfinite,(t,duration,distance,x))) or not 2.4<=duration<=40:
             raise ValueError("Invalid timing")
-        if not 0<=distance<=s.distance+1e-6 or not 0<=x<=distance+1e-6 or abs(t-min(request["t"],duration))>1e-7:
+        if not 0<=distance<=s.limit+1e-6 or not 0<=x<=distance+1e-6 or abs(t-min(request["t"],duration))>1e-7:
             raise ValueError("Invalid trajectory")
-        if s.duration is not None and (abs(duration-s.duration)>1e-7 or abs(distance-s.distance)>1e-6):
+        revision=result.get("revision",0)
+        decision=result.get("decision")
+        if type(revision) is not int or not 0<=revision<=MAX_REVISIONS:
+            raise ValueError("Invalid trajectory revision")
+        accepted=False
+        if "redirect" in request:
+            if (not isinstance(decision,dict) or decision.get("id")!=request["id"]
+                or decision.get("target")!=request["redirect"] or decision.get("status") not in ("accepted","rejected")):
+                raise ValueError("Mismatched redirect decision")
+            decision={**decision,"user":request.get("user",False)}
+            accepted=decision["status"]=="accepted"
+            if accepted:
+                seam=float(decision["seam"])
+                if not math.isfinite(seam) or not request["t"]<seam<duration:
+                    raise ValueError("Unsafe redirect seam")
+        elif decision is not None:
+            raise ValueError("Unsolicited redirect")
+        if revision!=s.revision+int(accepted):
+            raise ValueError("Unexpected trajectory revision")
+        if not accepted and s.duration is not None and (abs(duration-s.duration)>1e-7 or abs(distance-s.distance)>1e-6):
             raise ValueError("Changed trajectory")
         if t<=s.last_t or x<s.offset-1e-6 or (t==0 and x!=0):
             raise ValueError("Stale or reversed pose")
@@ -198,12 +274,12 @@ class LivePlayer:
         png=base64.b64decode(encoded,validate=True)
         if png[:16]!=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or len(png)<24 or struct.unpack(">II",png[16:24])!=(W,H):
             raise ValueError("Invalid image dimensions")
-        return t,duration,distance,x,phase,png
+        return t,duration,distance,x,phase,png,revision,decision
 
     def step(self,now,lo,hi,token):
         s=self.active
         if s is None:return None
-        if token!=s.token or not lo<=min(s.origin,s.origin+s.direction*s.distance)<=max(s.origin,s.origin+s.direction*s.distance)<=hi or now-s.last_poll>1.2:
+        if token!=s.token or not lo<=min(s.origin,s.origin+s.direction*s.limit)<=max(s.origin,s.origin+s.direction*s.limit)<=hi or now-s.last_poll>1.2:
             self.cancel(now);return None
         s.last_poll=now
         if self.buffer is None:
@@ -215,16 +291,17 @@ class LivePlayer:
                 return None
             self.buffer=self._validate(result,request)
             self.pending=None
-        t,duration,distance,x,phase,png=self.buffer
+        t,duration,distance,x,phase,png,revision,decision=self.buffer
         if s.started is not None and t>now-s.started+1e-6:return None
         self.buffer=None
         if s.started is None:s.started=now
-        s.duration=duration;s.distance=distance;s.last_t=t;s.offset=x
+        s.duration=duration;s.distance=distance;s.last_t=t;s.offset=x;s.revision=revision
+        if decision is not None:self.last_decision=decision
         self.last_x=s.origin+s.direction*x
         done=t==duration
-        frame=LiveFrame(s.mood,s.seed,self.serial,self.last_x,s.direction,phase,t,png,done)
+        frame=LiveFrame(s.mood,s.seed,self.serial,self.last_x,s.direction,phase,t,png,done,revision,decision)
         if done:
-            self.active=None;self.due=now+self.rng.uniform(65,125)
+            self.active=None;self.redirect_target=None;self.due=now+self.rng.uniform(65,125)
             self.worker.close();self.worker=None
         else:
             # Request the next time sample, skipping obsolete samples when busy.

@@ -559,7 +559,7 @@ class Pet:
         return "I'll "+", then ".join(actions)+"."
 
     def menu(self,event):
-        if self.body_active():self.interaction_id+=1
+        if self.body_active() and not self.live.active:self.interaction_id+=1
         self.stop_toy()
         self.drag=None
         self.dragged=False
@@ -576,6 +576,11 @@ class Pet:
         m.add_command(label="Live skeletal motion (experimental): "+("ON" if self.state.data.get("live_rig") else "OFF"),
                       command=lambda:self.say(self.live_command("live off" if self.state.data.get("live_rig") else "live on"),5,True))
         m.add_command(label="Try live skeletal routine",command=lambda:self.say(self.live_command("live demo"),5,True))
+        if self.live.active:
+            changes=tk.Menu(m,tearoff=False)
+            for label,action in (("Observe","observe"),("Long stretch","stretch"),("Paw investigation","probe"),("Stalk","stalk"),("Pounce","pounce")):
+                changes.add_command(label=label,command=lambda a=action:self.say(self.live_command("live "+a),3,True))
+            m.add_cascade(label="Change live action",menu=changes)
         m.add_separator()
         for label,key in [("Pet","pet"),("Feed","feed"),("Play with butterfly","play"),
                           ("Stretch","stretch"),("Sit","sit"),("Groom","groom"),("Yawn","yawn"),("Surprise me","surprise me"),("Study 25 min","study 25"),("Break","break"),("Run","run"),("Jump","jump"),("Wake up" if self.motion.sleeping else "Sleep","sleep")]:
@@ -661,7 +666,7 @@ class Pet:
 
     def command(self,text):
         cmd=normalize(text)
-        if cmd in ("live on","live off","live demo"):
+        if cmd in ("live on","live off","live demo","live observe","live stretch","live probe","live stalk","live pounce"):
             return self.live_command(cmd)
         if cmd in ("lifelike on","lifelike off","lifelike demo"):
             return self.lifelike_command(cmd)
@@ -1005,6 +1010,11 @@ class Pet:
     def live_command(self,cmd):
         d=self.state.data
         now=time.monotonic()
+        targets={"live observe":"observe","live stretch":"long_stretch","live probe":"paw_probe","live stalk":"stalk","live pounce":"pounce"}
+        if cmd in targets:
+            if self.live.request_redirect(now,targets[cmd]):
+                return "I'll change at the next safe paw-contact moment, if there's room."
+            return "No live routine can accept another change right now."
         if cmd=="live off":
             d["live_rig"]=False
             self.live.cancel(now)
@@ -1034,6 +1044,14 @@ class Pet:
         try:
             if not player.active and not player.start(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id):
                 return None
+            pointer=None
+            if d.get("tracking",True):
+                try:
+                    px,py=self.root.winfo_pointerxy()
+                    if (px,py)!=(-1,-1):
+                        pointer=(px,py,math.hypot(px-self.x-W/2,py-self.y-H+100))
+                except (tk.TclError,AttributeError,TypeError,ValueError):pass
+            player.consider(now,d,pointer)
             frame=player.step(now,lo,hi,self.interaction_id)
             if frame is None:
                 if not player.active:return None
@@ -1042,6 +1060,8 @@ class Pet:
                 return LIVE_POLL
             stamp=("live_"+str(frame.seed),frame.serial,frame.direction)
             self.display_body_frame(stamp,frame.png,frame.direction)
+            if frame.decision and frame.decision.get("user"):
+                self.say("Change planned after this step." if frame.decision["status"]=="accepted" else "No safe space for that change right now.",3,True)
             self.x=frame.x
             if self.world:self.world.x=self.x+HALF
             self.motion.direction=frame.direction

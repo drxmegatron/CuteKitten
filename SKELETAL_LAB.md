@@ -217,3 +217,67 @@ exact idle endpoints, reject stale/unsafe results, exercise async waiting and
 user priority, and perform a real Python-to-Node round trip. Tests with
 the actual optional dependency can be made mandatory by setting
 `LIVE_RIG_REQUIRED=1` in the Python test environment.
+
+## Stage 12: adaptive live action changes
+
+Live mode can now change a planned routine without returning to the
+ordinary idle sprite between actions. The motion director preserves the
+entire already-rendered trajectory, finds the next compatible authored
+segment boundary (all four paws planted and zero endpoint pose velocity),
+and replaces the *future* path with an IK-solved bridge and a new action.
+Supported targets are observe, long stretch, paw investigation, stalk and
+pounce. A pounce request while crouched can use the crouched preparation
+pose; an interruption during flight waits until a compatible landing.
+The director checks identical world-space paw anchors, limb reach across
+the bridge, reserved horizontal travel, and a bounded total story duration.
+It declines unsafe changes rather than clipping or sliding the kitten.
+
+The asynchronous Python/Node protocol carries a revision and an explicit
+accepted/rejected response. Single-flight rendering means a revision is
+never applied to an already presented frame; the paired image/root moves
+only when the validated frame arrives. Each live scene allows up to two
+accepted redirects. A new intent can replace an unsent one, and each
+successful redirect ends cleanly through an observe pose. User dragging,
+normal manual activities, focus mode, physical flight and toy play still
+cancel the live renderer immediately, rather than delaying user controls.
+
+Live mode can automatically redirect once in a scene when a moving cursor
+approaches Ginger (only when tracking is enabled) or her energy/hunger
+crosses a threshold. She can also respond to a direct user command.
+The original v6.4.3 seated head controller, artwork, legacy player and
+Stage 10 cache remain unmodified.
+
+### Local use
+
+After updating `skeletal-lab`, use the same Stage 11 Node installation and
+start an eligible **live skeletal routine**. While live mode is running,
+right-click **Change live action** or type one of these in the already
+open Talk panel:
+
+- `live observe`, `live stretch`, `live probe`, `live stalk`, `live pounce`
+
+A request is queued, not guaranteed: it may wait for a safe contact
+boundary, or be declined if the remaining time/space is insufficient.
+Normal mode and Stage 10 are unchanged; no new setup or artwork download
+is required if live mode is already installed.
+
+This stage supports transitions between these five authored live actions.
+It does not support arbitrary mid-swing transitions, walking/running on
+ledges, moving collision obstacles, or smooth transitions to every legacy
+manual animation. A manual interruption outside the supported live actions
+can still snap to the original animation. Performance on the actual
+Windows ARM64 laptop remains to be verified.
+
+### Test
+
+```
+node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs tools/test_motion_director.cjs tools/test_live_rig.cjs
+python -m unittest discover
+```
+
+The director regression samples 180 redirect scenarios, including an
+in-flight request that must preserve the entire leap, insufficient travel
+space, repeat requests, preserved prefixes, anchored paws and joint
+lengths. The Python tests verify async request/reply revisions, stale
+decision rejection, cancellation, automatic attention triggers and the
+real live worker's unchanged prefix PNG followed by the new action.

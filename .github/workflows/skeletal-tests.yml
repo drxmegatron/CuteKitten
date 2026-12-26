@@ -22,6 +22,9 @@ on:
       - 'test_live_rig.py'
       - 'tools/live_rig_worker.cjs'
       - 'tools/test_live_rig.cjs'
+      - 'tools/motion_director.cjs'
+      - 'tools/test_motion_director.cjs'
+      - 'test_motion_redirect.py'
       - 'Setup_Live_Rig.cmd'
       - '.github/workflows/skeletal-tests.yml'
   workflow_dispatch:
@@ -33,7 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs
+      - run: node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs tools/test_motion_director.cjs
 
       - uses: actions/setup-python@v5
         with:
