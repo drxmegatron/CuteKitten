@@ -100,6 +100,9 @@ class Scene:
     distance: float
     last_poll: float
     limit: float = MAX_TRAVEL
+    ambient: bool = False
+    expressions: bool = False
+    attention: float | None = None
     revision: int = 0
     attempts: int = 0
     started: float | None = None
@@ -120,6 +123,7 @@ class LiveFrame:
     done: bool
     revision: int = 0
     decision: dict | None = None
+    ambient: bool = False
 
 class LivePlayer:
     """One in-flight request. Pair each returned PNG with its exact solved root."""
@@ -134,6 +138,8 @@ class LivePlayer:
         self.last_x=None
         self.last_mood=None
         self.due=now+25
+        self.idle_due=now+10
+        self.idle_demo=False
         self.demo=False
         self.redirect_target=None
         self.redirect_automatic=False
@@ -146,13 +152,15 @@ class LivePlayer:
         return self.demo or now>=self.due
 
     def cancel(self,now,clear_demo=True):
+        was_ambient=bool(self.active and self.active.ambient)
         self.active=None
         self.pending=self.buffer=None
         self.redirect_target=None
         self.last_pointer=None
         self.last_x=None
-        self.due=now+45
-        if clear_demo:self.demo=False
+        if not was_ambient:self.due=now+45
+        self.idle_due=now+15
+        if clear_demo:self.demo=False;self.idle_demo=False
         if self.worker is not None:
             self.worker.close()
             self.worker=None
@@ -160,7 +168,8 @@ class LivePlayer:
     def _request(self,now,t):
         s=self.active
         self.serial+=1
-        r=dict(op="render",id=self.serial,seed=s.seed,mood=s.mood,t=t,limit=s.limit)
+        r=dict(op="render",id=self.serial,seed=s.seed,mood=s.mood,t=t,limit=s.limit,ambient=s.ambient,expressions=s.expressions)
+        if s.attention is not None:r["attention"]=s.attention
         if self.redirect_target is not None and t>0 and s.revision<MAX_REVISIONS and s.attempts<4:
             r["redirect"]=self.redirect_target
             r["user"]=not self.redirect_automatic
@@ -170,7 +179,7 @@ class LivePlayer:
         self.pending=(r,now)
         self.worker.submit(r)
 
-    def start(self,now,d,x,lo,hi,direction,token):
+    def start(self,now,d,x,lo,hi,direction,token,expressions=False):
         if self.active or not self.ready(now):return False
         if d["energy"]<30 or d["fullness"]<30:
             self.cancel(now);return False
@@ -189,10 +198,29 @@ class LivePlayer:
             choices=[c for c in candidates if c[0]!=self.last_mood] or candidates
         weights={"curious":4,"playful":5 if d["affection"]>=60 else 2,"relaxed":3}
         mood,sign,distance=self.rng.choices(choices,weights=[weights[c[0]] for c in choices])[0]
-        self.active=Scene(mood,self.rng.getrandbits(32),sign,x,token,distance,now,limit=distance)
+        self.active=Scene(mood,self.rng.getrandbits(32),sign,x,token,distance,now,limit=distance,expressions=expressions)
         self.redirect_target=None;self.last_decision=None;self.last_pointer=None
         self.last_redirect_at=-math.inf;self.auto_reacted=False
-        self.last_x=x;self.last_mood=mood;self.demo=False
+        self.last_x=x;self.last_mood=mood;self.demo=False;self.idle_demo=False
+        if self.worker is None:self.worker=self.factory()
+        self._request(now,0.)
+        return True
+
+    def ambient_ready(self,now,available):
+        return (self.idle_demo or now>=self.idle_due) and available>=4.2
+
+    def start_ambient(self,now,d,x,lo,hi,direction,token,available):
+        """A stationary expression pause fitting within the existing idle wait."""
+        if self.active or not self.ambient_ready(now,available) or not lo<=x<=hi:
+            return False
+        if not self.idle_demo and (d["energy"]<15 or d["fullness"]<20):
+            return False
+        mood="relaxed" if d["energy"]<55 else "playful" if d["affection"]>=70 else "curious"
+        self.active=Scene(mood,self.rng.getrandbits(32),direction,x,token,0.,now,
+                          limit=0,ambient=True,expressions=True)
+        self.redirect_target=None;self.last_decision=None;self.last_pointer=None
+        self.last_redirect_at=-math.inf;self.auto_reacted=False
+        self.last_x=x;self.idle_demo=False
         if self.worker is None:self.worker=self.factory()
         self._request(now,0.)
         return True
@@ -200,7 +228,7 @@ class LivePlayer:
     def request_redirect(self,now,target,automatic=False):
         """Queue one latest intent; only the renderer decides the safe seam."""
         s=self.active
-        if (s is None or target not in REDIRECT_TARGETS or s.revision>=MAX_REVISIONS
+        if (s is None or s.ambient or target not in REDIRECT_TARGETS or s.revision>=MAX_REVISIONS
             or s.attempts>=4 or now-self.last_redirect_at<.35
             or (s.duration is not None and s.last_t>=s.duration-.06)):
             return False
@@ -216,7 +244,12 @@ class LivePlayer:
         s=self.active
         previous=self.last_pointer
         self.last_pointer=pointer
-        if (s is None or s.last_t<1.0 or self.auto_reacted or self.redirect_target
+        if s is not None and s.expressions and s.last_t>=0 and pointer is not None and previous is not None:
+            px,py,dist=pointer;ox,oy,_=previous
+            if (dist<140 and math.hypot(px-ox,py-oy)>=12 and
+                (s.attention is None or s.last_t-s.attention>1.4)):
+                s.attention=min(40,s.last_t+FRAME_TIME)
+        if (s is None or s.ambient or s.last_t<1.0 or self.auto_reacted or self.redirect_target
             or s.revision>=MAX_REVISIONS or now-self.last_redirect_at<3):
             return
         target=None
@@ -240,6 +273,10 @@ class LivePlayer:
             raise ValueError("Invalid timing")
         if not 0<=distance<=s.limit+1e-6 or not 0<=x<=distance+1e-6 or abs(t-min(request["t"],duration))>1e-7:
             raise ValueError("Invalid trajectory")
+        if s.ambient and (not 3<=duration<=3.601 or distance!=0 or x!=0 or result.get("ambient") is not True):
+            raise ValueError("Invalid stationary expression pause")
+        if s.expressions and result.get("expressions") is not True:
+            raise ValueError("Live expression renderer unavailable")
         revision=result.get("revision",0)
         decision=result.get("decision")
         if type(revision) is not int or not 0<=revision<=MAX_REVISIONS:
@@ -299,9 +336,11 @@ class LivePlayer:
         if decision is not None:self.last_decision=decision
         self.last_x=s.origin+s.direction*x
         done=t==duration
-        frame=LiveFrame(s.mood,s.seed,self.serial,self.last_x,s.direction,phase,t,png,done,revision,decision)
+        frame=LiveFrame(s.mood,s.seed,self.serial,self.last_x,s.direction,phase,t,png,done,revision,decision,s.ambient)
         if done:
-            self.active=None;self.redirect_target=None;self.due=now+self.rng.uniform(65,125)
+            self.active=None;self.redirect_target=None
+            self.idle_due=now+self.rng.uniform(16,30)
+            if not s.ambient:self.due=now+self.rng.uniform(65,125)
             self.worker.close();self.worker=None
         else:
             # Request the next time sample, skipping obsolete samples when busy.

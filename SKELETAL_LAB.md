@@ -281,3 +281,31 @@ space, repeat requests, preserved prefixes, anchored paws and joint
 lengths. The Python tests verify async request/reply revisions, stale
 decision rejection, cancellation, automatic attention triggers and the
 real live worker's unchanged prefix PNG followed by the new action.
+
+## Stage 13 — Independent body expressions
+
+Live skeletal mode now layers mood-dependent breathing, gentle fore/hind
+weight shifts, independent tail-base and tail-tip movement, and occasional
+ear flicks over the existing rig. A nearby moving cursor can prompt a
+brief ear/tail reaction when tracking is enabled. Expression channels are
+seeded for reproducibility, fade at authored action boundaries, and do
+not change the original head position, rotation, gaze or facial controls.
+The solver preserves paw targets and limb lengths; an unreachable overlay
+is reduced rather than moving a paw. The body compression is stylized,
+not a full anatomical or physical simulation.
+
+Short stationary expressive pauses fit inside existing native standing
+idle intervals (no added travel or energy cost). They yield immediately
+to normal activity decisions, manual actions and interruptions. In live
+mode, right-click **Natural body expressions: ON/OFF** to toggle future
+expression scenes, or **Try expressive idle** for a short demonstration.
+Talk equivalents: `live expressions on`, `live expressions off`, `live idle`.
+Expressions are enabled by default only within the opt-in live mode.
+The normal legacy pet, Stage 10 cache, existing artwork and v6.4.3 head
+tracking remain unchanged. No additional installation is needed.
+Native Windows ARM64 performance and subjective appearance still need
+local evaluation.
+
+Tests: `node --test tools/test_body_expression.cjs` and
+`python -m unittest test_body_expression_runtime` supplement the existing
+full skeletal and Python regression suites.

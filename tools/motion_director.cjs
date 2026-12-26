@@ -50,19 +50,28 @@ function replan(sequence,target,requestedAt,limit=MAX_TRAVEL){
  return null;
 }
 class MotionDirector{
- constructor(seed,mood,limit=MAX_TRAVEL){
-  this.seed=seed;this.mood=mood;this.limit=limit;this.sequence=buildSequence({seed,mood});this.revision=0;
-  if(distance(this.sequence)>limit+1e-6)throw new RangeError('initial movement exceeds reserved space');
+ constructor(seed,mood,limit=MAX_TRAVEL,ambient=false){
+  this.seed=seed;this.mood=mood;this.limit=limit;this.ambient=ambient;this.sequence=buildSequence({seed,mood});this.revision=0;
+  if(ambient){
+   if(limit!==0)throw new RangeError('ambient pose must reserve zero travel');
+   this.ambientDuration=3+(seed%601)/1000;
+   this.ambientSegment={kind:'action',name:'observe',start:0,endTime:this.ambientDuration,duration:this.ambientDuration};
+  }
+  if(!ambient&&distance(this.sequence)>limit+1e-6)throw new RangeError('initial movement exceeds reserved space');
  }
  redirect(target,t,id){
+  if(this.ambient)return {id,status:'rejected',target,reason:'ambient pause'};
   if(this.revision>=MAX_REVISIONS)return {id,status:'rejected',target,reason:'revision limit'};
   const result=replan(this.sequence,target,t,this.limit);
   if(!result)return {id,status:'rejected',target,reason:'no compatible seam within reserved space'};
   this.sequence=result.sequence;this.revision++;
   return {id,status:'accepted',target,seam:result.seam};
  }
- sample(t){return sequencePose(this.sequence,t);}
- get duration(){return this.sequence.duration;}
- get distance(){return distance(this.sequence);}
+ sample(t){
+  if(this.ambient)return {...actionSample('observe',0,this.sequence.variant),segment:this.ambientSegment};
+  return sequencePose(this.sequence,t);
+ }
+ get duration(){return this.ambient?this.ambientDuration:this.sequence.duration;}
+ get distance(){return this.ambient?0:distance(this.sequence);}
 }
 module.exports={MotionDirector,replan,TARGETS,MAX_TRAVEL,MAX_REVISIONS,LEAD};

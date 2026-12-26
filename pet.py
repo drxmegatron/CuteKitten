@@ -576,7 +576,10 @@ class Pet:
         m.add_command(label="Live skeletal motion (experimental): "+("ON" if self.state.data.get("live_rig") else "OFF"),
                       command=lambda:self.say(self.live_command("live off" if self.state.data.get("live_rig") else "live on"),5,True))
         m.add_command(label="Try live skeletal routine",command=lambda:self.say(self.live_command("live demo"),5,True))
-        if self.live.active:
+        m.add_command(label="Natural body expressions: "+("ON" if self.state.data.get("live_expressions",True) else "OFF"),
+                      command=lambda:self.say(self.live_command("live expressions off" if self.state.data.get("live_expressions",True) else "live expressions on"),5,True))
+        m.add_command(label="Try expressive idle",command=lambda:self.say(self.live_command("live idle"),5,True))
+        if self.live.active and not self.live.active.ambient:
             changes=tk.Menu(m,tearoff=False)
             for label,action in (("Observe","observe"),("Long stretch","stretch"),("Paw investigation","probe"),("Stalk","stalk"),("Pounce","pounce")):
                 changes.add_command(label=label,command=lambda a=action:self.say(self.live_command("live "+a),3,True))
@@ -666,7 +669,7 @@ class Pet:
 
     def command(self,text):
         cmd=normalize(text)
-        if cmd in ("live on","live off","live demo","live observe","live stretch","live probe","live stalk","live pounce"):
+        if cmd in ("live on","live off","live demo","live observe","live stretch","live probe","live stalk","live pounce","live idle","live expressions on","live expressions off"):
             return self.live_command(cmd)
         if cmd in ("lifelike on","lifelike off","lifelike demo"):
             return self.lifelike_command(cmd)
@@ -1010,6 +1013,11 @@ class Pet:
     def live_command(self,cmd):
         d=self.state.data
         now=time.monotonic()
+        if cmd in ("live expressions on","live expressions off"):
+            d["live_expressions"]=cmd.endswith("on")
+            if not d["live_expressions"] and self.live.active and self.live.active.ambient:self.live.cancel(now)
+            self.save();self.prompt()
+            return "Natural body expressions "+("on." if d["live_expressions"] else "off after the current routine.")
         targets={"live observe":"observe","live stretch":"long_stretch","live probe":"paw_probe","live stalk":"stalk","live pounce":"pounce"}
         if cmd in targets:
             if self.live.request_redirect(now,targets[cmd]):
@@ -1026,11 +1034,15 @@ class Pet:
             return "Install Node.js and run Setup_Live_Rig.cmd first. Original animations are unchanged."
         d["live_rig"]=True
         self.lifelike.cancel(now)
-        if cmd=="live demo":
+        if cmd in ("live demo","live idle"):
             self.interaction_id+=1
             self.live.cancel(now)
-            self.live.demo=True
+            if cmd=="live idle":
+                d["live_expressions"]=True
+                self.live.idle_demo=True
+            else:self.live.demo=True
         self.save();self.prompt()
+        if cmd=="live idle":return "Expressive idle queued for a safe standing moment."
         return "Live routine queued for a safe idle moment." if cmd=="live demo" else "Live skeletal motion on."
 
     def live_tick(self,now,d,air,toy):
@@ -1039,11 +1051,24 @@ class Pet:
         if not eligible:
             if player.active:player.cancel(now)
             return None
-        if not player.active and (not player.ready(now) or d["energy"]<30 or d["fullness"]<30):
+        if player.active and player.active.ambient and now>=self.motion.decide:
+            player.cancel(now)
             return None
         try:
-            if not player.active and not player.start(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id):
-                return None
+            if not player.active:
+                # A demo can reserve one short explicit idle pause. Automatic
+                # expressions only use spare time before the native decision.
+                if player.idle_demo:
+                    self.motion.decide=max(self.motion.decide,now+4.6)
+                available=self.motion.decide-now
+                if player.idle_demo and d.get("live_expressions",True):
+                    started=player.start_ambient(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id,available)
+                elif player.ready(now) and d["energy"]>=30 and d["fullness"]>=30:
+                    started=player.start(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id,expressions=d.get("live_expressions",True))
+                elif d.get("live_expressions",True) and not self.motion.first:
+                    started=player.start_ambient(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id,available)
+                else:started=False
+                if not started:return None
             pointer=None
             if d.get("tracking",True):
                 try:
@@ -1069,7 +1094,7 @@ class Pet:
             if self.last_eye_stamp is not None:
                 self.canvas.itemconfigure(self.eye_sprite,state="hidden")
                 self.last_eye_stamp=None;self.eye_photo=None
-            if frame.done:
+            if frame.done and not frame.ambient:
                 self.motion.enter("idle",now)
                 d["energy"]=max(0,d["energy"]-(2 if frame.mood=="relaxed" else 5))
             self.bound(stamp);self.position()

@@ -6,13 +6,18 @@ const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=P
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const {MotionDirector,TARGETS,MAX_TRAVEL}=require('./motion_director.cjs');
 const {draw}=require('./full.js');
+const {applyExpression}=require('./body_expression.cjs');
 const W=304,H=240,S=.58;
 const MOODS=new Set(['curious','playful','relaxed']);
 function validRequest(r){
  return r&&r.op==='render'&&Number.isSafeInteger(r.id)&&r.id>=0&&
   Number.isInteger(r.seed)&&r.seed>=0&&r.seed<=0xffffffff&&MOODS.has(r.mood)&&Number.isFinite(r.t)&&r.t>=0&&r.t<=120&&
   (r.limit===undefined||(Number.isFinite(r.limit)&&r.limit>=0&&r.limit<=MAX_TRAVEL))&&
-  (r.redirect===undefined||TARGETS.has(r.redirect));
+  (r.redirect===undefined||TARGETS.has(r.redirect))&&
+  (r.expressions===undefined||typeof r.expressions==='boolean')&&
+  (r.ambient===undefined||typeof r.ambient==='boolean')&&
+  (r.attention===undefined||(Number.isFinite(r.attention)&&r.attention>=0&&r.attention<=40))&&
+  (!r.ambient||(r.limit===0&&r.expressions===true));
 }
 async function createRenderer(){
  const sheet=await loadImage(path.join(__dirname,'kitten.png'));
@@ -21,11 +26,11 @@ async function createRenderer(){
  let current=null;
  return function render(r){
   if(!validRequest(r))throw new RangeError('invalid pose request');
-  if(!current||current.seed!==r.seed||current.mood!==r.mood)
-   current=new MotionDirector(r.seed,r.mood,r.limit??MAX_TRAVEL);
+  if(!current||current.seed!==r.seed||current.mood!==r.mood||current.ambient!==!!r.ambient)
+   current=new MotionDirector(r.seed,r.mood,r.limit??MAX_TRAVEL,!!r.ambient);
   if(r.limit!==undefined&&r.limit!==current.limit)throw new RangeError('changed reserved travel');
   const decision=r.redirect===undefined?null:current.redirect(r.redirect,r.t,r.id);
-  const t=Math.min(r.t,current.duration),p=current.sample(t);
+  const t=Math.min(r.t,current.duration),base=current.sample(t),p=r.expressions?applyExpression(base,r.seed,r.mood,t,r.attention??null):base;
   if(Object.values(p.chains).some(c=>c.reachError>1e-6))throw new RangeError('unreachable paw');
   let png=idle;
   if(t>0&&t<current.duration){
@@ -42,7 +47,7 @@ async function createRenderer(){
    if(visible<1000)throw new RangeError('empty pose');
    o.putImageData(a,0,0);png=out.toBuffer('image/png');
   }
-  return {id:r.id,seed:r.seed,mood:r.mood,t,duration:current.duration,distance:current.distance,revision:current.revision,decision,
+  return {id:r.id,seed:r.seed,mood:r.mood,t,duration:current.duration,distance:current.distance,revision:current.revision,decision,ambient:current.ambient,expressions:!!r.expressions,
    x:p.body.x*S,phase:p.segment.name,planted:Object.values(p.feet).every(f=>f.contact),
    png:png.toString('base64')};
  };
