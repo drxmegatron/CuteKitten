@@ -41,9 +41,10 @@ def edge_clear(work,rects,side,cycles):
     bounds=(l,b-4-FOOT-height,l+W,b) if side<0 else (r-W,b-4-FOOT-height,r,b)
     return not any(overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects)
 
-def ledge_plan(w,rects,side=None):
+def ledge_plans(w,rects,side=None):
     """Only floor-adjacent window sides with a fully visible destination."""
     l,t,r,b=w.work;floor=w.ground.top;options=[]
+    surfaces=surfaces_from_rects(rects,w.work)
     for rect in rects:
         height=floor-rect.top;ascent=height-191
         cycles=max(3,min(12,round(ascent/STRIDE)))
@@ -53,12 +54,15 @@ def ledge_plan(w,rects,side=None):
             wall=rect.left if direction>0 else rect.right
             x=wall-direction*148;end=wall+direction*155
             if not w.ground.contains(x):continue
-            dest=next((p for p in surfaces_from_rects(rects,w.work) if p.id==rect.id and p.contains(end)),None)
+            dest=next((p for p in surfaces if p.id==rect.id and p.contains(end)),None)
             if not dest:continue
             bounds=(min(x,end)-HALF,rect.top-FOOT,max(x,end)+HALF,floor+4)
             if bounds[0]<l or bounds[2]>r or any(p.id!=rect.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):continue
             options.append((abs(w.x-x),rect,dest,direction,cycles,x,height))
-    return min(options,key=lambda p:p[0],default=None)
+    return options
+
+def ledge_plan(w,rects,side=None):
+    return min(ledge_plans(w,rects,side),key=lambda p:p[0],default=None)
 
 def ledge_duration(cycles):return MOUNT+cycles*CYCLE+CREST+WALK
 
@@ -95,12 +99,12 @@ def jump_expected(t,height):
         return "flight",height+math.sqrt(2*JUMP_GRAVITY*JUMP_APEX)*tau-.5*JUMP_GRAVITY*tau*tau,JUMP_STEP+(JUMP_TRAVEL-JUMP_STEP)*tau/flight
     return "landing",0.,JUMP_TRAVEL
 
-def jump_plan(w,rects):
-    """Choose a clear outward arc from the current visible window segment."""
-    if not w.support or w.support.id==0 or w.flight:return None
-    l,t,r,b=w.work;floor=w.ground.top;source=w.support;height=floor-source.top
-    if not 160<=height<=540 or source.top<t+FOOT+JUMP_APEX+4:return None
-    if source not in surfaces_from_rects(rects,w.work):return None
+def jump_plans_from(w,rects,source,x):
+    """Pure return-route check, also usable for a hypothetical climb arrival."""
+    if not source or source.id==0:return []
+    l,t,r,b=w.work;floor=w.ground.top;height=floor-source.top
+    if not 160<=height<=540 or source.top<t+FOOT+JUMP_APEX+4:return []
+    if source not in surfaces_from_rects(rects,w.work):return []
     options=[]
     for rect in rects:
         if rect.id!=source.id or rect.top!=source.top:continue
@@ -110,8 +114,12 @@ def jump_plan(w,rects):
             if not source.contains(start) or not w.ground.contains(end):continue
             bounds=(min(start,end)-HALF,source.top-FOOT-JUMP_APEX,max(start,end)+HALF,floor+4)
             if bounds[0]<l or bounds[2]>r or any(p.id!=rect.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):continue
-            options.append((abs(w.x-start),rect,source,side,start,height))
-    return min(options,key=lambda p:p[0],default=None)
+            options.append((abs(x-start),rect,source,side,start,height))
+    return options
+
+def jump_plan(w,rects):
+    if w.flight:return None
+    return min(jump_plans_from(w,rects,w.support,w.x),key=lambda p:p[0],default=None)
 
 @dataclass
 class Scene:
@@ -131,6 +139,8 @@ class Scene:
     target:object=None
     destination:object=None
     height:float=0
+    autonomous:bool=False
+    return_geometry:tuple|None=None
 
 @dataclass(frozen=True)
 class Frame:
@@ -147,6 +157,7 @@ class EdgeClimber:
         self.factory=worker_factory or (lambda:RigWorker(["node",str(WORKER)]))
         self.active=None;self.worker=None;self.pending=None;self.buffer=None;self.serial=0
         self.due=now+90
+        self.window_due=now+35
 
     def start(self,w,rects,side,now,token,cycles=6,style="step"):
         if style not in ("step","hop") or self.active or w.flight or not w.support or w.support.id!=0 or not edge_clear(w.work,rects,side,cycles):return False
@@ -154,20 +165,23 @@ class EdgeClimber:
         self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style=style,last_poll=now)
         return True
 
-    def start_ledge(self,w,rects,side,now,token):
+    def start_ledge(self,w,rects,side,now,token,*,target=None,autonomous=False):
         if self.active or w.flight or not w.support or w.support.id!=0:return False
-        plan=ledge_plan(w,rects,side)
+        options=ledge_plans(w,rects,side)
+        if target is not None:options=[p for p in options if p[1]==target]
+        plan=min(options,key=lambda p:p[0],default=None)
         if not plan:return False
+        if autonomous and not jump_plans_from(w,rects,plan[2],plan[5]+plan[3]*303):return False
         _,rect,dest,side,cycles,x,height=plan
-        self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style="ledge",last_poll=now,target=rect,destination=dest,height=height)
+        self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style="ledge",last_poll=now,target=rect,destination=dest,height=height,autonomous=autonomous,return_geometry=tuple(rects) if autonomous else None)
         return True
 
-    def start_jump(self,w,rects,now,token):
+    def start_jump(self,w,rects,now,token,*,autonomous=False):
         if self.active:return False
         plan=jump_plan(w,rects)
         if not plan:return False
         _,rect,source,side,x,height=plan
-        self.active=Scene(side,3,w.work,x,w.ground.top,token,now,style="ledgejump",last_poll=now,target=rect,destination=source,height=height,rise=height)
+        self.active=Scene(side,3,w.work,x,w.ground.top,token,now,style="ledgejump",last_poll=now,target=rect,destination=source,height=height,rise=height,autonomous=autonomous)
         return True
 
     def scene_duration(self):
@@ -185,6 +199,9 @@ class EdgeClimber:
             bounds=(min(s.x,end)-HALF,s.target.top-FOOT-(JUMP_APEX if s.style=="ledgejump" else 0),max(s.x,end)+HALF,s.floor+4)
             if any(p.id!=s.target.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):return False
             if s.destination not in surfaces_from_rects(rects,w.work):return False
+            if s.autonomous and s.style=="ledge" and s.return_geometry!=tuple(rects):
+                if not jump_plans_from(w,rects,s.destination,s.x+s.side*303):return False
+                s.return_geometry=tuple(rects)
         elif not edge_clear(w.work,rects,s.side,s.cycles):return False
         if s.stage=="approach":return bool(w.support and (w.support==s.destination if s.style=="ledgejump" else w.support.id==0) and not w.flight and now-s.issued<30)
         return not w.flight and (s.style in ("ledge","ledgejump") or abs(w.x-s.x)<=2)
@@ -277,6 +294,9 @@ class EdgeClimber:
         s=self.active;self.active=None;self.pending=self.buffer=None
         if self.worker:self.worker.close();self.worker=None
         self.due=now+95
+        if s and s.style in ("ledge","ledgejump"):
+            self.window_due=max(self.window_due,now+95)
+            if w and s.autonomous:w.next_explore=max(w.next_explore,now+35)
         if w and s and s.stage=="climbing" and not w.flight:
             if s.rise>1:w.drop(now,w.x,w.y)
             else:w.snap_ground()
@@ -291,3 +311,4 @@ class EdgeClimber:
             w.x=s.x+s.side*JUMP_TRAVEL;w.snap_ground()
         else:w.snap_ground()
         self.due=now+120;w.next_explore=now+35
+        if s and s.style in ("ledge","ledgejump"):self.window_due=max(self.window_due,now+120)

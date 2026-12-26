@@ -19,7 +19,7 @@ from head_bridge import HeadBridge, HEAD_ART, PATCHES as HEAD_PATCHES
 from support import session, interpreter
 from desktop_world import World, Win32Windows, FOOT, HALF, MAX_SIDE
 from exploration import ExplorationMap
-from intelligent_explore import Journey, remember
+from intelligent_explore import Journey, remember, choose_window_climb
 from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
 from play_world import ToyGame, release_velocity
 from coats import CoatPack, STYLES, LABELS, ROOT as COAT_ROOT
@@ -340,6 +340,7 @@ class Pet:
         if cmd in ("intelligent on","intelligent off"):
             on=cmd.endswith("on")
             self.state.data["intelligent_explore"]=on
+            if not on and self.climb_active() and self.climb.active.autonomous:self.cancel_climb(time.monotonic())
             if not on and isinstance(self.route,Journey):
                 self.route=None;self.motion.stop_walking(time.monotonic())
             self.save();self.prompt()
@@ -350,9 +351,10 @@ class Pet:
             now=time.monotonic()
             self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
             if not self.world.support or self.world.flight:return "My platform changed; wait until I land."
-            return "I'll explore a reachable spot." if self.begin_exploration(now,self.state.data) else "No safe new route from here."
+            return "I'll explore a reachable spot." if self.begin_exploration(now,self.state.data,force=True) else "No safe new route from here."
         if cmd in ("explore on","explore off"):
             self.state.data["desktop_explore"]=cmd.endswith("on")
+            if not self.state.data["desktop_explore"] and self.climb_active() and self.climb.active.autonomous:self.cancel_climb(time.monotonic())
             self.save();self.prompt()
             return "Autonomous platform exploration "+("on." if self.state.data["desktop_explore"] else "off.")
         if cmd in ("perch","jump to window","jump down"):
@@ -1456,7 +1458,7 @@ class Pet:
             # Always refresh anonymous window geometry; never move into a
             # newly covered edge. The normal physics synchronizes on return.
             work=self.work();self.windows.scan(now,work)
-            if work!=s.work or not self.can_climb(d) or not c.valid(w,self.windows.rects,self.interaction_id,now):
+            if work!=s.work or not self.can_climb(d) or (s.autonomous and not (d.get("desktop_explore",True) and d.get("intelligent_explore",True))) or not c.valid(w,self.windows.rects,self.interaction_id,now):
                 self.cancel_climb(now);return None
             s.last_poll=now
             if s.stage=="approach":
@@ -1483,6 +1485,10 @@ class Pet:
             self.position()
             if frame.done:
                 c.finish(now,w);d["energy"]=max(0,d["energy"]-3)
+                if s.autonomous and s.style in ("ledge","ledgejump"):
+                    remember(d,self.work(),w.x,w.y)
+                    # Rest after arrival; do not immediately climb the same side.
+                    w.next_explore=now+self.motion.rng.uniform(35,55)
                 self.motion.enter("idle",now);self.motion.decide=now+6
                 self.save()
             return CLIMB_POLL
@@ -1503,7 +1509,19 @@ class Pet:
             and not self.motion.user_plan and not self.body_active()
             and (not require_idle or self.motion.clip=="idle" and self.route is None))
 
-    def begin_exploration(self,now,d):
+    def begin_exploration(self,now,d,force=False):
+        w=self.world;c=getattr(self,"climb",None)
+        # Existing opt-in gates; the automatic planner never calls an LLM.
+        if c and self.can_explore(d,require_idle=True) and self.can_climb(d,starting=True,from_window=bool(w.support and w.support.id)):
+            if w.support.id:
+                # Prefer a natural return from a ledge, independent of uphill
+                # cooldown, but only once the normal dwell has elapsed.
+                if c.start_jump(w,self.windows.rects,now,self.interaction_id,autonomous=True):
+                    w.next_explore=now+35;return True
+            elif force or now>=c.window_due:
+                plan=choose_window_climb(w,self.windows.rects,d,self.motion.rng)
+                if plan and c.start_ledge(w,self.windows.rects,plan[3],now,self.interaction_id,target=plan[1],autonomous=True):
+                    w.next_explore=now+35;return True
         try:journey=Journey.begin(self.world,d,self.motion.rng,now,self.interaction_id)
         except ValueError:journey=None
         self.world.next_explore=now+28
@@ -1611,7 +1629,7 @@ class Pet:
             if self.route is not None:return None
             if d.get("intelligent_explore",True):
                 if self.can_explore(d,require_idle=True) and self.begin_exploration(now,d):
-                    return self.exploration_tick(now,d)
+                    return self.exploration_tick(now,d) if isinstance(self.route,Journey) else None
                 return None
             targets=w.targets(include_ground=True)
             if targets:

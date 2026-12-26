@@ -123,3 +123,110 @@ class PetJourneyTests(unittest.TestCase):
         self.assertIn("Wait",p.command("explore now"))
         self.assertIn("enabled",p.command("intelligent on"))
         p.state.data["energy"]=20;self.assertIn("Wait",p.command("explore now"))
+
+class WindowAdventureTests(unittest.TestCase):
+    def setUp(self):
+        from desktop_world import WindowRect,surfaces_from_rects
+        self.rect=WindowRect(21,500,651,1100,950)
+        self.rects=[self.rect]
+        self.w=World(WORK,352,946);self.w.sync(WORK,surfaces_from_rects(self.rects,WORK),0)
+        self.d=data();self.d.update(energy=90,fullness=90)
+    def test_safe_climb_with_verified_return_and_energy_gate(self):
+        from intelligent_explore import choose_window_climb
+        from edge_climb import jump_plans_from
+        plan=choose_window_climb(self.w,self.rects,self.d,random.Random(4))
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan[1],self.rect)
+        self.assertTrue(jump_plans_from(self.w,self.rects,plan[2],plan[5]+plan[3]*303))
+        self.d["energy"]=64
+        self.assertIsNone(choose_window_climb(self.w,self.rects,self.d,random.Random(4)))
+        self.d.update(energy=90,fullness=44)
+        self.assertIsNone(choose_window_climb(self.w,self.rects,self.d,random.Random(4)))
+    def test_no_automatic_climb_without_return_path_or_far_approach(self):
+        from desktop_world import WindowRect,surfaces_from_rects
+        from intelligent_explore import choose_window_climb
+        # Top close to the upper screen bound, safe ascent but insufficient
+        # jump apex clearance. Use taller work area to make a reachable climb.
+        work=(0,0,1600,700);rect=WindowRect(21,500,300,1100,700)
+        w=World(work,352,696);w.sync(work,surfaces_from_rects([rect],work),0)
+        from edge_climb import ledge_plan
+        self.assertIsNotNone(ledge_plan(w,[rect]))
+        self.assertIsNone(choose_window_climb(w,[rect],self.d,random.Random(4)))
+        self.w.x= self.w.ground.hi # far from left; right is close instead
+        far=WindowRect(22,400,651,740,950)
+        self.assertIsNone(choose_window_climb(self.w,[far],self.d,random.Random(4)))
+    def test_return_path_is_revalidated_when_window_geometry_changes(self):
+        from edge_climb import EdgeClimber
+        from desktop_world import WindowRect
+        from test_edge_climb import Worker
+        c=EdgeClimber(0,Worker)
+        self.assertTrue(c.start_ledge(self.w,self.rects,1,0,3,autonomous=True))
+        # Small obstruction in the extra jump apex headroom, not climb corridor.
+        obstruction=WindowRect(25,200,322,1500,350)
+        self.assertFalse(c.valid(self.w,[self.rect,obstruction],3,.1))
+    def test_novelty_can_prefer_less_visited_safe_window(self):
+        from desktop_world import WindowRect,surfaces_from_rects
+        from intelligent_explore import choose_window_climb
+        work=(0,0,2300,1000);rects=[WindowRect(1,310,700,750,1000),WindowRect(2,1300,700,1770,1000)]
+        w=World(work,1025,996);w.sync(work,surfaces_from_rects(rects,work),0)
+        a=choose_window_climb(w,rects,self.d,random.Random(1));self.assertIsNotNone(a)
+        z=zone(work,a[5]+a[3]*303,a[2].top)
+        self.d["explore_visits"][z]=30
+        b=choose_window_climb(w,rects,self.d,random.Random(1))
+        self.assertIsNotNone(b);self.assertNotEqual(a[1].id,b[1].id)
+
+class PetWindowAdventureTests(unittest.TestCase):
+    setUp=test_controls.ControlChecks.setUp
+    stub=test_controls.ControlChecks.stub
+    def configure(self):
+        from test_edge_climb import PetClimbTests
+        from desktop_world import WindowRect,surfaces_from_rects
+        p=PetClimbTests.configure(self)
+        rect=WindowRect(21,500,651,1100,950)
+        p.windows.rects=[rect];p.windows.scan=lambda *a,**kw:surfaces_from_rects(p.windows.rects,WORK)
+        t=p.motion.start+1;p.world.sync(WORK,p.windows.scan(),t)
+        p.world.x=352;p.x=200
+        p.motion.enter("idle",t);p.motion.first=False;p.motion.rng.seed(4)
+        p.state.data.update(energy=100,fullness=100,desktop_explore=True,intelligent_explore=True)
+        p.climb.window_due=0;p.world.next_explore=0
+        return p,t
+    def run_active(self,p,t):
+        for i in range(1,1000):
+            with patch("pet.time.monotonic",return_value=t+i/30):p.step()
+            if not p.climb_active():return t+i/30
+        self.fail("window adventure did not finish")
+    def test_autonomous_climb_dwell_and_return_without_command(self):
+        from test_edge_climb import Worker
+        p,t=self.configure();p.climb.factory=Worker
+        climbed=None;launched=None;landed=None;earliest_return=None
+        # Advance the actual Pet scheduler; no forced idle, no commands, and
+        # no manually shortened dwell. Mock only the worker PNG transport.
+        for i in range(1,5400):
+            now=t+i/30
+            with patch("pet.time.monotonic",return_value=now):p.step()
+            s=p.climb.active
+            if s:
+                self.assertTrue(s.autonomous)
+                if s.style=="ledgejump" and launched is None:launched=now
+            if climbed is None and p.world.support and p.world.support.id==21 and not s:
+                climbed=now;earliest_return=p.world.next_explore
+                self.assertEqual(sum(p.state.data["explore_visits"]),1)
+                self.assertGreaterEqual(earliest_return,now+34)
+            if climbed is not None and p.world.support and p.world.support.id==0 and not s:
+                landed=now;break
+        self.assertIsNotNone(climbed);self.assertIsNotNone(launched);self.assertIsNotNone(landed)
+        self.assertGreaterEqual(launched,earliest_return-1e-6)
+        self.assertEqual(sum(p.state.data["explore_visits"]),2)
+        self.assertGreaterEqual(p.climb.window_due,landed+119)
+    def test_autonomous_toggle_cancels_and_cooldown_prevents_repeat(self):
+        p,t=self.configure()
+        p.climb.window_due=t+100
+        # No experimental adventure even though the normal route planner may run.
+        with patch("pet.time.monotonic",return_value=t):p.step()
+        self.assertFalse(p.climb_active())
+        p.route=None;p.motion.enter("idle",t+1);p.climb.window_due=0;p.world.next_explore=0
+        with patch("pet.time.monotonic",return_value=t+1):p.step()
+        self.assertTrue(p.climb_active())
+        with patch("pet.time.monotonic",return_value=t+2):p.command("explore off")
+        self.assertFalse(p.climb_active())
+        self.assertGreaterEqual(p.climb.window_due,t+96)

@@ -580,3 +580,28 @@ or a rigid-body collision solver. A moving, closed or newly obstructed
 window cancels to the existing normal physics. No automatic window
 leaps are introduced, and all prior climbing poses and artwork remain
 unchanged. Window information is read-only geometry.
+
+### Stage 16 — Autonomous window adventures
+With desktop awareness, experimental climbing, autonomous exploration and
+intelligent exploration enabled, the existing scheduler can select the
+approved window ascent and natural jump down without user commands or
+LLM calls. The planner remains separate from speculative graph links:
+only actual validated window rectangles and existing motion controllers
+can initiate a window adventure. An ascent requires sufficient energy
+(65+) and food (45+), an approach within 320 px, a clear climb corridor,
+and a verified natural return route from the landing ledge. Candidates
+are scored by coarse anonymous visit/favorite memory, height, approach
+distance and climb cost. The chosen target is revalidated by the motion
+controller, including return availability when geometry changes.
+
+After landing on a ledge the kitten can rest and resume its usual idle
+behaviors for at least 35–55 seconds; on the next eligible exploration
+tick it prefers a validated natural jump to the floor. Completed climbs
+and descents record coarse visits, and new uphill adventures are
+limited by a 120-second cooldown. Explicit `explore now` may bypass the
+uphill cooldown but not energy, food, reach or geometry checks. Existing
+focus, quiet, dragging, movement, toy and interaction cancellation
+rules still apply; disabling autonomous or intelligent exploration
+cancels an in-progress autonomous adventure. Ordinary walk/jump
+journeys stay available for other routes. No icon traversal, new
+artwork, AI planning, new dependencies, or persistent window identifiers.

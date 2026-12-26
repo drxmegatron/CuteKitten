@@ -1,5 +1,6 @@
 """Stage 14B: curiosity, local spatial memory, and safe walk/jump journeys.
-Only regular graph edges execute. No input injection or window content access.
+Regular graph edges execute separately from approved window adventures.
+No input injection or window content access.
 """
 from dataclasses import dataclass
 from exploration import ExplorationMap
@@ -67,6 +68,30 @@ def choose_goal(g,data,rng,exclude=None):
         if not any(e.kind=="jump" for e in path):continue
         candidates.append((path_score(g,p,path,data,rng),p))
     return goal_for(g,max(candidates,key=lambda q:q[0])[1]) if candidates else None
+
+# Stage 16: select only real, validated climbing corridors. Never execute a
+# speculative graph edge (including desktop icons). The controller remains
+# the authority on contacts, geometry, PNG frames and cancellation.
+AUTO_RANGE=320
+AUTO_CLIMB_ENERGY=65
+AUTO_CLIMB_FOOD=45
+
+def choose_window_climb(w,rects,data,rng):
+    from edge_climb import ledge_plans,jump_plans_from
+    if not w.support or w.support.id!=0 or w.flight or data["energy"]<AUTO_CLIMB_ENERGY or data["fullness"]<AUTO_CLIMB_FOOD:return None
+    options=[]
+    for plan in ledge_plans(w,rects):
+        distance,rect,dest,side,cycles,x,height=plan
+        if distance>AUTO_RANGE:continue
+        end=x+side*303
+        if not jump_plans_from(w,rects,dest,end):continue
+        z=zone(w.work,end,dest.top)
+        visits=data.get("explore_visits",[0]*9)[z]
+        fav=data.get("explore_favorites",[0]*9)[z]
+        score=6/(1+.35*visits)+min(2.,.6*fav)+.8*height/420-.006*distance-.10*cycles+rng.uniform(0,.25)
+        options.append((score,plan))
+    return max(options,key=lambda item:item[0])[1] if options else None
+
 
 class Journey:
     def __init__(self,goal,now,token):
