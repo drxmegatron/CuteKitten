@@ -47,30 +47,23 @@ def rect_workarea(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()-45
 
 class Pet:
-    def __init__(self, root):
+    def __init__(self, root, *, state=None):
         self.root = root
-        self.state = PetState()
+        self.state = state if state is not None else PetState()
         self.coats=CoatPack()
         if self.state.data["coat"]!="silver":
             try:self.coats.ensure()
             except Exception:self.state.data["coat"]="silver"
-        self.root.title(PET_NAME)
-        self.root.overrideredirect(True)
-        self.root.configure(bg=KEY)
-        self.root.attributes("-topmost", self.state.data["topmost"])
-        if os.name == "nt":
-            self.root.attributes("-transparentcolor", KEY)
-        self.canvas = tk.Canvas(root, width=W, height=H, bg=KEY, highlightthickness=0)
-        self.canvas.pack()
-        self.x0, self.y0, self.x1, self.y1 = rect_workarea(root)
+        self.canvas = self.create_canvas()
+        self.x0, self.y0, self.x1, self.y1 = self.work_area()
         self.x = float(max(self.x0, self.x1-W-36))
         self.y = float(max(self.y0, self.y1-H))
         self.motion=Motion(time.monotonic())
         self.lifelike=LifelikePlayer(time.monotonic())
         self.live=LivePlayer(time.monotonic())
         self.climb=EdgeClimber(time.monotonic())
-        self.windows=Win32Windows()
-        self.icons=IconReader()
+        self.windows=self.window_source()
+        self.icons=self.icon_source()
         self.icon_due=time.monotonic()+45
         self.world=None
         self.air_action=None
@@ -115,17 +108,43 @@ class Pet:
         self.voice_button = self.voice_hint = None
         self.closed = False
         self.last_geometry = None
+        self.bind_canvas()
+        self.root.report_callback_exception=self.callback_error
+        self.root.bind("<Escape>", lambda e: self.close())
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.say("Hey, " + self.state.data["owner"] + "!")
+        self.tick()
+
+    def create_canvas(self):
+        self.root.title(PET_NAME)
+        self.root.overrideredirect(True)
+        self.root.configure(bg=KEY)
+        self.root.attributes("-topmost", self.state.data["topmost"])
+        if os.name == "nt":
+            self.root.attributes("-transparentcolor", KEY)
+        canvas = tk.Canvas(self.root, width=W, height=H, bg=KEY, highlightthickness=0)
+        canvas.pack()
+        return canvas
+
+    def bind_canvas(self):
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<B1-Motion>", self.move)
         self.canvas.bind("<ButtonRelease-1>", self.release)
         self.canvas.bind("<Button-3>", self.menu)
         self.canvas.bind("<Double-Button-1>", self.show_controls)
         self.root.bind("<F2>", self.show_controls)
-        self.root.report_callback_exception=self.callback_error
-        self.root.bind("<Escape>", lambda e: self.close())
-        self.root.protocol("WM_DELETE_WINDOW", self.close)
-        self.say("Hey, " + self.state.data["owner"] + "!")
-        self.tick()
+
+    def work_area(self):
+        return rect_workarea(self.root)
+
+    def window_source(self):
+        return Win32Windows()
+
+    def icon_source(self):
+        return IconReader()
+
+    def pointer(self):
+        return self.root.winfo_pointerxy()
 
     def save(self):
         try:
@@ -594,7 +613,7 @@ class Pet:
         self.interaction_id+=1
         self.stop_toy()
         self.route=None
-        self.x0,self.y0,self.x1,self.y1=rect_workarea(self.root)
+        self.x0,self.y0,self.x1,self.y1=self.work_area()
         self.x,self.y=self.x1-W-15,self.y1-H
         if self.world:
             self.world=World(self.work(),self.x+HALF,self.y+FOOT)
@@ -1225,7 +1244,7 @@ class Pet:
             pointer=None
             if d.get("tracking",True):
                 try:
-                    px,py=self.root.winfo_pointerxy()
+                    px,py=self.pointer()
                     if (px,py)!=(-1,-1):
                         pointer=(px,py,math.hypot(px-self.x-W/2,py-self.y-H+100))
                 except (tk.TclError,AttributeError,TypeError,ValueError):pass
@@ -1334,7 +1353,7 @@ class Pet:
         if box:
             x,y,w,h=mirrored_box(box,direction,W)
             self.eye_photo=self.eye_image("head643",key,gx,gy,direction)
-            self.canvas.coords(self.eye_sprite,x,54+y)
+            self.place_eyes(x,y)
             self.canvas.itemconfigure(self.eye_sprite,image=self.eye_photo,state="normal")
         else:
             self.canvas.itemconfigure(self.eye_sprite,state="hidden")
@@ -1351,7 +1370,7 @@ class Pet:
         dx=dy=None
         if enabled:
             try:
-                px,py=self.root.winfo_pointerxy()
+                px,py=self.pointer()
                 if (px,py)!=(-1,-1):
                     anchor=174 if self.motion.direction>0 else W-174
                     dx=(px-self.x-anchor)*self.motion.direction
@@ -1368,7 +1387,7 @@ class Pet:
         gx=gy=0
         if active:
             try:
-                px,py=(self.toy.ball,self.toy.floor-13) if self.toy else self.root.winfo_pointerxy()
+                px,py=(self.toy.ball,self.toy.floor-13) if self.toy else self.pointer()
                 if (px,py)==(-1,-1):
                     raise ValueError("Pointer not on screen")
                 # Head is on the forward side of the original sprite.
@@ -1391,11 +1410,14 @@ class Pet:
         if rec:
             x,y,w,h=mirrored_box(rec,direction,W)
             self.eye_photo=self.eye_image(clip,index,gx,gy,direction)
-            self.canvas.coords(self.eye_sprite,x,54+y)
+            self.place_eyes(x,y)
             self.canvas.itemconfigure(self.eye_sprite,image=self.eye_photo,state="normal")
         else:
             self.canvas.itemconfigure(self.eye_sprite,state="hidden")
             self.eye_photo=None
+
+    def place_eyes(self,x,y):
+        self.canvas.coords(self.eye_sprite,x,54+y)
 
     def prompt(self):
         if self.timer is not None:
@@ -1705,7 +1727,7 @@ class Pet:
         if now-self.last_min>=60:
             self.last_min=now
             d["fullness"]=max(0,d["fullness"]-1)
-            self.x0,self.y0,self.x1,self.y1=rect_workarea(self.root)
+            self.x0,self.y0,self.x1,self.y1=self.work_area()
             self.save()
         if self.focus_end and now>=self.focus_end:
             self.focus_end=None
@@ -1743,7 +1765,7 @@ class Pet:
             else:self.drag=None;self.dragged=False
         cursor=None
         if self.motion.chase_end or (d.get('tracking',True) and not d.get('quiet',False) and self.motion.clip in ('idle','sit')):
-            px,py=self.root.winfo_pointerxy()
+            px,py=self.pointer()
             cursor=(px-self.x-W/2,0 if self.world and self.world.support else py-self.y-H+90)
         climb_delay=self.climb_tick(now,d)
         if climb_delay is not None:

@@ -49,6 +49,33 @@ for the automated suite after importing artwork. The v7.3.1 development suite
 passed 117 tests on a non-Windows host; native Windows ARM64/Tk and visual
 positioning still require laptop testing.
 
+## Developer Testing Mode
+
+Run the preview from the project directory:
+
+```bat
+python prepare_assets.py
+python developer_preview.py
+```
+
+The preview opens in its own standard Windows window and can run alongside the
+desktop pet. Every test starts with a fresh scene. **Jump** uses the desktop
+physics to reach the test ledge. **Drop & Land** tests a fall and plays the
+existing jump clip's landing frames at the point of contact. **Explore** runs
+the autonomous route planner on the test scene until you select another test.
+**Window Adventure** exercises Stage 16 with a simulated window, including the
+normal rest period before the return leap. **Icon Adventure** exercises Stage 17
+on three simulated desktop icons. The preview supplies the window and icon
+geometry locally.
+**Head Tracking** seats the kitten so you can move the pointer around it and
+check the v6.4.3 head movement. **Climb**, **Window Adventure**, and **Live Rig**
+require the existing Node renderer setup in `Setup_Live_Rig.cmd`.
+
+FPS counts visible position or artwork updates per second, so it falls when the
+kitten holds a pose. CPU is relative to one logical processor and RAM is the
+Windows working set. Both readings cover the preview process. The preview
+keeps its session data in memory.
+
 ## Credits
 
 See ASSET_CREDITS.txt, HEAD_ASSET_CREDITS_v6.4.3.txt and
