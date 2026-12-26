@@ -87,8 +87,13 @@ class PetJourneyTests(unittest.TestCase):
     setUp=test_controls.ControlChecks.setUp
     stub=test_controls.ControlChecks.stub
     def configure(self):
-        p=self.obj;p.windows.ok=True;p.windows.scan=lambda *a,**kw:[LOW,HIGH]
+        p=self.obj
+        # Do not depend on the real Windows CI monitor resolution or taskbar.
+        self.stub("pet.rect_workarea",return_value=WORK)
+        p.x0,p.y0,p.x1,p.y1=WORK
+        p.windows.ok=True;p.windows.scan=lambda *a,**kw:[LOW,HIGH]
         p.command("desktop on");p.world.x=400;p.x=248;p.motion.enter("idle",p.motion.start)
+        p.motion.rng.seed(4)
         p.motion.first=False;p.state.data.update(toy_auto=False,live_rig=False,lifelike_motion=False)
         return p
     def test_real_pet_executes_multihop_and_records_visit(self):
