@@ -156,7 +156,7 @@ test('optional hop has a bounded parabolic flight and sequential forepaw grips',
   for(let i=0;i<=1020;i++){
    const t=MOUNT*i/1020,p=hopPose(t,cycles);
    assert(p.error<1e-6);assert((p.hopLift||0)>=0&&(p.hopLift||0)<=HOP_HEIGHT+1e-8);
-   if(t<HOP_LAUNCH||t>=2.04)assert.deepEqual(p,mountPose(t,cycles));
+   if(t<HOP_LAUNCH||t>=2.24)assert.deepEqual(p,mountPose(t,cycles));
    if(t>=HOP_LAUNCH&&t<HOP_GRIP)assert.equal(p.planted,0);
    else if(t>=HOP_GRIP&&t<HOP_SECOND_GRIP){assert.equal(p.planted,1);assert(p.feet[0].contact);}
    else assert(p.planted>=2);
@@ -180,6 +180,33 @@ test('hop renderer fits the overlay and shares the normal climb after contact',a
   const t=Math.min(MOUNT,i/30),r=render({op:'climb',id:i,cycles:5,t,style:'hop'});
   assert.equal(r.style,'hop');
   assert.equal(Buffer.from(r.png,'base64').readUInt32BE(16),304);
-  if(t>=2.04||t<1.12)assert.equal(r.png,render({op:'climb',id:i,cycles:5,t}).png);
+  if(t>=2.24||t<1.12)assert.equal(r.png,render({op:'climb',id:i,cycles:5,t}).png);
+ }
+});
+test('jump hind paws leave the floor once and grip fixed wall anchors directly',()=>{
+ const {hopPose,mountPose,HOP_LAUNCH,HOP_GRIP}=require('./natural_climb.cjs');
+ for(const cycles of [3,5,8]){
+  const launch=mountPose(HOP_LAUNCH,cycles),landed={4:false,12:false};
+  for(let i=0;i<=2040;i++){
+   const t=MOUNT*i/2040,p=hopPose(t,cycles);
+   for(const k of [4,12]){
+    const f=p.feet[k],end=k===4?2.14:2.24,goal=mountPose(end,cycles).feet[k];
+    if(t<HOP_LAUNCH)continue;
+    assert.notEqual(f.surface,'ground');
+    if(t>=HOP_GRIP&&t<end){
+     assert(!f.contact);
+     assert(f.p[1]<=launch.feet[k].p[1]-15,'hind paw must stay clear of the floor after catch');
+    }
+    if(t>=end){
+     assert(f.contact&&f.surface==='wall');
+     assert(Math.hypot(f.p[0]-goal.p[0],f.p[1]-goal.p[1])<1e-7);
+     landed[k]=true;
+    }else assert(!landed[k]&&!f.contact);
+    const j=p.m.ikLegs[k];
+    assert(Math.hypot(j.root[0]-j.wrist[0],j.root[1]-j.wrist[1])/96>.25);
+   }
+   assert(p.error<1e-6);
+  }
+  assert(landed[4]&&landed[12]);
  }
 });

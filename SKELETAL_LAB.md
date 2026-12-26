@@ -511,8 +511,9 @@ desktop physics and screen-edge climbing enabled, use `climb jump`,
 `climb jump left`, `climb jump right` or **Try jump-and-grip climb**
 in the pet menu. The alternate mount uses a bounded 18 px parabolic lift
 (1.12–1.45 s) as the floor approach converts to a short hop; the first
-forepaw grips at 1.45 s and the second at 1.58 s. The hind paws tuck and
-then follow the normal wall targets. From 2.04 s the pose is identical
+forepaw grips at 1.45 s and the second at 1.58 s. The hind paws sweep around the hips after takeoff, tucking clear of the
+floor and gripping the wall directly at 2.14 and 2.24 s. They never
+return to a floor brace during the jump. From 2.24 s the pose is identical
 to the step mount; descent always uses the original grounded return.
 Only the explicit hop request is permitted to report zero or one planted
 paws in the corresponding time windows. Clearance, cancellation, PNG

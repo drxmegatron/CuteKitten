@@ -110,17 +110,33 @@ function mountPose(t,cycles){
 function hopPose(t,cycles){
  t=clamp(t,0,MOUNT);
  const p=mountPose(t,cycles);
- if(t<HOP_LAUNCH||t>=2.04)return p;
+ if(t<HOP_LAUNCH||t>=2.24)return p;
  const u=clamp((t-HOP_LAUNCH)/(HOP_GRIP-HOP_LAUNCH));
  // Constant downward acceleration over a short, bounded hop. The
  // body and reaching paws follow this arc until the first grip.
  const lift=4*HOP_HEIGHT*u*(1-u);
  const pose={x:p.x,y:p.y-lift,angle:p.angle},feet={};
- const tuck=smooth((t-HOP_LAUNCH)/.24)*(1-smooth((t-1.60)/.20));
+ const launch=mountPose(HOP_LAUNCH,cycles);
  for(const k of KEYS){
-  const f=p.feet[k],hind=rear(k);
-  feet[k]={...f,p:[f.p[0],f.p[1]-lift-(hind?10*tuck:0)]};
-  if(hind&&f.surface!=='wall'){feet[k].contact=false;feet[k].surface='air';}
+  const f=p.feet[k];
+  if(!rear(k)){
+   feet[k]={...f,p:[f.p[0],f.p[1]-lift]};
+   continue;
+  }
+  const end=k===4?2.14:2.24;
+  const landing=mountPose(end,cycles),goal=landing.feet[k];
+  if(t>=end){feet[k]=goal;continue;}
+  // Sweep the hock around the moving hip, rather than interpolating
+  // the paw back through the old floor stance. The radial shortening
+  // folds the thigh/ankle, then extends into the fixed wall anchor.
+  const vector=(j,pose)=>{const a=world(j.root,pose),b=world(j.wrist,pose);
+   return {r:Math.hypot(b[0]-a[0],b[1]-a[1]),a:Math.atan2(b[1]-a[1],b[0]-a[0])};};
+  const A=vector(launch.m.ikLegs[k],launch),B=vector(landing.m.ikLegs[k],landing);
+  const w=clamp((t-HOP_LAUNCH)/(end-HOP_LAUNCH)),v=smooth(w);
+  const angle=mix(A.a,B.a,v),radius=mix(A.r,B.r,v)-30*Math.sin(Math.PI*w)**2;
+  const hip=world(p.m.ikLegs[k].root,pose),pad=mix(0,goal.angle,v),d=rot(REST[k].distal,pad);
+  feet[k]={p:[hip[0]+radius*Math.cos(angle)-d[0]*S,hip[1]+radius*Math.sin(angle)-d[1]*S],
+           angle:pad,contact:false,surface:'air'};
  }
  return {...solve(p.m,pose,feet),rise:0,hopLift:lift};
 }
