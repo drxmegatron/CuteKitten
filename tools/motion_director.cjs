@@ -55,7 +55,7 @@ class MotionDirector{
   if(ambient){
    if(limit!==0)throw new RangeError('ambient pose must reserve zero travel');
    this.ambientDuration=3+(seed%601)/1000;
-   this.ambientSegment={kind:'action',name:'observe',start:0,endTime:this.ambientDuration,duration:this.ambientDuration};
+   this.ambientSegment={ambient:true,kind:'action',name:'observe',start:0,endTime:this.ambientDuration,duration:this.ambientDuration};
   }
   if(!ambient&&distance(this.sequence)>limit+1e-6)throw new RangeError('initial movement exceeds reserved space');
  }

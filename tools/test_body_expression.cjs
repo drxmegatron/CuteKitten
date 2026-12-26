@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {applyExpression,channels}=require('./body_expression.cjs');
+const {applyExpression,channels,tailWave}=require('./body_expression.cjs');
 const {MotionDirector}=require('./motion_director.cjs');
 const {KEYS,REST}=require('./ik_motion.cjs');
 const {anchor}=require('./motion_sequence.cjs');
@@ -75,5 +75,24 @@ test('expression render remains valid through full actions',async()=>{
    const p=render({...r,id:++id,t:first.duration*i/16});
    const png=Buffer.from(p.png,'base64');assert.equal(png.readUInt32BE(16),304);assert.equal(png.readUInt32BE(20),240);
   }
+ }
+});
+
+test('idle tail follows a continuous closed sweep without interior holds or velocity jumps',()=>{
+ for(const mood of ['relaxed','curious','playful'])for(const seed of [7,23,77,49827,1234]){
+  const duration=3+(seed%601)/1000,dt=1/240;
+  const vec=t=>{const c=tailWave(seed,mood,t,1.08,duration);return [c.tailBase,c.tailTip,c.tailLift];};
+  for(const q of [...vec(0),...vec(duration)])near(q,0);
+  let minSpeed=Infinity,maxAccel=0;
+  for(let t=.24;t<duration-.24;t+=dt){
+   const a=vec(t-dt),b=vec(t),c=vec(t+dt);
+   const speed=Math.hypot(...c.map((v,i)=>(v-a[i])/(2*dt)));
+   const accel=Math.hypot(...c.map((v,i)=>(v-2*b[i]+a[i])/dt**2));
+   minSpeed=Math.min(minSpeed,speed);maxAccel=Math.max(maxAccel,accel);
+  }
+  assert(minSpeed>4, 'tail held still inside sweep: '+minSpeed);
+  assert(maxAccel<450,'abrupt tail acceleration: '+maxAccel);
+  assert(Math.hypot(...vec(dt))/dt<.3,'abrupt entry');
+  assert(Math.hypot(...vec(duration-dt))/dt<.3,'abrupt exit');
  }
 });

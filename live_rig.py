@@ -15,6 +15,7 @@ from lifelike import MOODS, PHASES, W, H
 WORKER = Path(__file__).parent / "tools" / "live_rig_worker.cjs"
 MAX_TRAVEL = 160.0  # validated renderer contract; actual distance is in every reply
 FRAME_TIME = 1/24
+EXPRESSION_FRAME_TIME = 1/30
 POLL = .012
 REDIRECT_TARGETS = frozenset(("observe","long_stretch","paw_probe","stalk","pounce"))
 MAX_REVISIONS = 2
@@ -248,7 +249,7 @@ class LivePlayer:
             px,py,dist=pointer;ox,oy,_=previous
             if (dist<140 and math.hypot(px-ox,py-oy)>=12 and
                 (s.attention is None or s.last_t-s.attention>1.4)):
-                s.attention=min(40,s.last_t+FRAME_TIME)
+                s.attention=min(40,s.last_t+EXPRESSION_FRAME_TIME)
         if (s is None or s.ambient or s.last_t<1.0 or self.auto_reacted or self.redirect_target
             or s.revision>=MAX_REVISIONS or now-self.last_redirect_at<3):
             return
@@ -345,6 +346,13 @@ class LivePlayer:
         else:
             # Request the next time sample, skipping obsolete samples when busy.
             # Never enqueue a second render until the preceding PNG is consumed.
-            target=min(duration,max(t+FRAME_TIME,now-s.started))
+            if s.expressions:
+                # Sample the next point on a stable 30Hz lattice. Skip a
+                # missed sample, rather than introducing irregular pose steps.
+                step=EXPRESSION_FRAME_TIME
+                index=max(round(t/step)+1,math.floor((now-s.started)/step)+1)
+                target=min(duration,index*step)
+            else:
+                target=min(duration,max(t+FRAME_TIME,now-s.started))
             self._request(now,target)
         return frame

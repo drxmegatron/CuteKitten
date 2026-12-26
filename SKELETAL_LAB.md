@@ -309,3 +309,16 @@ local evaluation.
 Tests: `node --test tools/test_body_expression.cjs` and
 `python -m unittest test_body_expression_runtime` supplement the existing
 full skeletal and Python regression suites.
+
+### Stage 13 smooth-tail refinement
+
+The expressive tail now uses a continuous travelling wave with a delayed
+tip and quadrature lift, instead of intermittent tail impulses. Each
+stationary idle demonstration completes a closed sweep without an
+interior hold, with short velocity- and acceleration-continuous endpoint
+easing back to the original pose. Cursor attention subtly bends the wave
+phase rather than abruptly adding a flick. Expressive live frames target
+a regular 30 Hz grid; the async scheduler skips missed samples rather
+than queuing backlogs. Actual cadence depends on device render speed.
+Authored action seams remain preserved, as do the original artwork,
+head controller, legacy mode, planted paws, and action scheduling.

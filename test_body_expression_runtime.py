@@ -50,6 +50,16 @@ class ExpressionRuntimeTests(unittest.TestCase):
         self.assertIn("attention",w.requests[-1])
         self.assertEqual(w.requests[-1]["limit"],0)
 
+    def test_expression_frame_grid_remains_regular_after_late_poll(self):
+        p,w=self.create();p.idle_demo=True
+        p.start_ambient(0,DEFAULT,10,0,20,1,0,5)
+        w.respond();p.step(.1,0,20,0)
+        self.assertAlmostEqual(w.requests[-1]["t"],1/30)
+        w.respond();p.step(.19,0,20,0)
+        self.assertAlmostEqual(w.requests[-1]["t"],3/30)
+        w.respond();p.step(.21,0,20,0)
+        self.assertAlmostEqual(w.requests[-1]["t"],4/30)
+
     def test_ambient_cancellation_does_not_postpone_full_routine(self):
         p,w=self.create();p.idle_demo=True
         p.start_ambient(0,DEFAULT,10,0,20,1,0,5)
