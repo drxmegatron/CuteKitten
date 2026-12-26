@@ -47,16 +47,23 @@ function wallPose(t,cycles){
  m.rigBody.climbHead=.39+.025*swing;
  m.rigBody.climbNeck=13;
  m.rigBody.climbArm=1;
+ m.rigBody.mountHind=0;
  const feet={};for(const k of KEYS){const f=p.feet[k];feet[k]={p:world([f.x+(rear(k)?16:47),f.y],wall),angle:wall.angle,contact:f.contact,surface:'wall'};}
  return {...solve(m,pose,feet),rise:p.travel*S};
 }
 function track(t,initial,swings){
  let p=initial.p,angle=initial.angle,surface=initial.surface;
- for(const s of swings){const [a,b,target,lift=0]=s;if(t<a)break;
+ for(const s of swings){const [a,b,target,lift=0,drive=false]=s;if(t<a)break;
   if(t<b){const u=(t-a)/(b-a),v=smooth(u),q=[mix(p[0],target.p[0],v),mix(p[1],target.p[1],v)];
    // Lift off the current surface; forepaw arcs rise above the floor and
    // wall regrips lift inward, rather than sliding along a contact plane.
-   const h=lift*Math.sin(Math.PI*u)**2;if(surface==='ground')q[1]-=h;else q[0]-=h;
+   const h=lift*Math.sin(Math.PI*u)**2;
+   if(drive){
+    // A hind paw pushes off the floor, sweeps under the rising pelvis,
+    // and only then lifts toward the wall. Avoid dragging it straight
+    // through the hip, which can flip the hock over abruptly.
+    q[1]=mix(p[1],target.p[1],smooth((u-.22)/.78))-2*Math.sin(Math.PI*u)**2;
+   }else if(surface==='ground')q[1]-=h;else q[0]-=h;
    return {p:q,angle:mix(angle,target.angle,v),contact:false,surface:'air'};
   }p=target.p;angle=target.angle;surface=target.surface;
  }
@@ -76,11 +83,17 @@ function mountPose(t,cycles){
  m.rigBody.climbTail=(terminal.m.rigBody.climbTail||0)*smooth((t-2.05)/.50);
  m.rigBody.climbArm=smooth((t-1.03)/.7);
  m.rigBody.climbNeck=terminal.m.rigBody.climbNeck*smooth((t-1.15)/1.4);
+ // Keep the rear feet on the floor as the pelvis rises independently
+ // from the reaching shoulders. Release the extension during tuck.
+ const brace=smooth((t-.84)/.38)*(1-smooth((t-1.46)/.58));
+ const shift=rot([-9*brace/S,-20*brace/S],-pose.angle);
+ m.rigBody.climbHip+=shift[0];m.hip+=shift[1];
+ m.rigBody.mountHind=smooth((t-.84)/.31)*(1-smooth((t-1.74)/.50));
  const feet={};
  for(const k of KEYS){
   const i=KEYS.indexOf(k),o=[0,.19,.19,0][i],swings=[[o,.18+o,groundFoot(k,24.5),5],[.40+o,.58+o,groundFoot(k,49),5]];
   const f=terminal.feet[k];
-  if(rear(k))swings.push([k===4?1.60:1.75,k===4?2.14:2.24,f,8]);
+  if(rear(k))swings.push([k===4?1.60:1.75,k===4?2.14:2.24,f,8,true]);
   else {const intermediate={p:[f.p[0],k===0?128:137],angle:wall.angle,surface:'wall'};
     swings.push([k===0?.87:1.01,k===0?1.45:1.58,intermediate,5]);
     swings.push([k===0?2.24:2.14,k===0?2.52:2.40,f,8]);}

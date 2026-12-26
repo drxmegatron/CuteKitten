@@ -103,6 +103,30 @@ function hind(l,n){
   +' Q'+P(6,-16)+' '+C+' C'+s+' '+p+' '+B+' C'+q+' '+r+' '+A
   +' Q'+[ax-24,ay-28]+' '+[root,ay+4]+'Z';
  
+ // Mount-specific contour follows the real hip–knee–hock chain.
+ // Blend the original landmarks rather than changing the art or rest pose.
+ if(!n&&ik&&l.mountHind){
+  const H=[ax,ay+3],K=[kx,ky],W=[hx,yy];
+  const unit=(a,b)=>{const x=b[0]-a[0],y=b[1]-a[1],v=Math.hypot(x,y)||1;return [x/v,y/v]};
+  const t1=unit(H,K),t2=unit(K,W),n1=[-t1[1],t1[0]],n2=[-t2[1],t2[0]];
+  const sum=[n1[0]+n2[0],n1[1]+n2[1]],sl=Math.hypot(...sum),nk=sl>.15?sum.map(v=>v/sl):n1;
+  const V=(v,n,w,t,along=0)=>[v[0]+n[0]*w+t[0]*along,v[1]+n[1]*w+t[1]*along];
+  const HB=V(H,n1,32,t1,-8),HF=V(H,n1,-26,t1,-5);
+  const KB=V(K,nk,22,t1),KF=V(K,nk,-21,t1);
+  const WB=V(W,n2,16,t2),WF=V(W,n2,-16,t2);
+  const c1=V(H,n1,33,t1,13),c2=V(K,nk,22,t1,-12);
+  const c3=V(K,nk,22,t2,12),c4=V(W,n2,16,t2,-8);
+  const c5=V(W,n2,-16,t2,-8),c6=V(K,nk,-21,t2,12);
+  const c7=V(K,nk,-21,t1,-12),c8=V(H,n1,-26,t1,14);
+  const shaped='M'+HB+' C'+c1+' '+c2+' '+KB
+   +' C'+c3+' '+c4+' '+WB
+   +' Q'+P(-17,8)+' '+P(-6,8)+' L'+P(13,8)
+   +' C'+P(28,8)+' '+P(23,-13)+' '+P(12,-16)
+   +' Q'+P(6,-16)+' '+WF+' C'+c5+' '+c6+' '+KF+' C'+c7+' '+c8+' '+HF
+   +' Q'+V(H,n1,0,t1,-32)+' '+HB+'Z';
+  const crease='M'+HF+' C'+c8+' '+c7+' '+KF+' C'+c6+' '+c5+' '+WF;
+  return {...l,d:blendCurve(d,shaped,l.mountHind),knee:blendCurve(fold,crease,l.mountHind),kx,ky,wx:hx,wy:yy};
+ }
  if(!n)return {...l,d,knee:fold,kx,ky,wx:hx,wy:yy}
  const f=ease(n),xo=far?4:0,yo=far?-5:0;
  // At rest, the ankle lies along the ground. Only the tips of the
@@ -312,7 +336,7 @@ function cat(sheet,m){
 
  
  if(rear){
-  let l=hind({ax,ay,fx,fy,far,rear,roll,joint:m.rigLegs?.[k],ik:m.ikLegs?.[k]},nap);
+  let l=hind({ax,ay,fx,fy,far,rear,roll,joint:m.rigLegs?.[k],ik:m.ikLegs?.[k],mountHind:m.rigBody?.mountHind||0},nap);
   
   paths.push(l);continue
  }
@@ -378,6 +402,12 @@ function cat(sheet,m){
   const footColor=lin(0,-19,0,0,'#ffffff','#dfe2ee');
   let sock='M'+[fx-35+f*22,fy-16+f*13]+' q16 4 23 -3 l-2 4 q9 -4 13 -9 l-1 6 q10 -4 19 -1 l22 -1 v41 h-80Z';
   path(blendCurve(sock,'M-42 -13 q5 -3 9 -4 l-3 4 q4 -6 9 -8 l-1 4 q10 -6 17 -2 l27 -2 v45 h-80Z',f),footColor);end();continue
+ }
+ if(l.mountHind){
+  // Keep the original white cuff aligned with the actual ankle/paw
+  // when the floor-to-wall motion rolls the hind pad.
+  group(fx,fy,l.roll*l.mountHind);
+  path('M-35 -16 q16 4 23 -3 l-2 4 q9 -4 13 -9 l-1 6 q10 -4 19 -1 l22 -1 v41 h-80Z',lin(0,-20,0,8,...(far?['#a8b7d0','#e3e6ef']:['#fff','#fffdfe','#dcdde9'])));end();end();continue
  }
  path(`M${fx-35} ${fy-16} q16 4 23 -3 l-2 4 q9 -4 13 -9 l-1 6 q10 -4 19 -1 l22 -1 v41 h-80Z`,lin(0,fy-20,0,fy+8,...(far?['#a8b7d0','#e3e6ef']:['#fff','#fffdfe','#dcdde9'])));end()
  }

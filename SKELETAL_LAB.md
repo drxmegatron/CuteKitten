@@ -486,3 +486,13 @@ gait); the original idle endpoints, dimensions, ascent height, and ordinary
 head animation are unchanged. No replacement images or motion packs.
 This remains a stylized kinematic simulation; jumping, physical friction,
 slips and window cresting are future work.
+
+### Stage 15.3a — Hind-leg bracing refinement
+During the floor-to-wall reach, the pelvis rises independently before either
+hind paw leaves its floor anchor, visibly extending the rear limbs. The
+hind paws then sweep forward under the pelvis before lifting to wall grips,
+avoiding the previous near-singular hock collapse. Mount-only contour and
+paw-cuff articulation follow the same existing hip, knee, hock and paw
+landmarks and fade back to the unchanged Stage 15.2 wall gait. All original
+art files, head parameters, timing, rise, joint lengths and support rules
+are preserved. This is still a kinematic push/tuck, not a force simulation.

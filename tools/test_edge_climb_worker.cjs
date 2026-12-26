@@ -103,3 +103,27 @@ test('anatomical climb reaches above shoulders, articulates pelvis and neck inde
  assert(Math.max(...tail)<-.4&&span(tail)>.08);
  assert(span(reach)>14);
 });
+test('hind paws brace during forepaw reach and push into a controlled tuck',()=>{
+ const {mountPose,world}=require('./natural_climb.cjs');
+ const {REST}=require('./ik_motion.cjs');
+ const lengths=(k,j)=>Math.hypot(j.wrist[0]-j.root[0],j.wrist[1]-j.root[1])/(REST[k].lengths[0]+REST[k].lengths[1]);
+ const first=mountPose(1.25,6),grip=mountPose(1.55,6);
+ assert(grip.feet[0].surface==='wall');
+ for(const k of [4,12]){
+  assert(first.feet[k].contact&&grip.feet[k].contact);
+  assert.deepEqual(first.feet[k].p,grip.feet[k].p);
+  assert(world(grip.m.ikLegs[k].root,grip)[1]<first.feet[k].p[1]-48);
+ }
+ let minStretch=1,minTuck=1;
+ for(let i=0;i<=1020;i++){
+  const t=MOUNT*i/1020,p=mountPose(t,6);assert(p.error<1e-6);assert(p.planted>=2);
+  for(const k of [4,12]){
+   const ratio=lengths(k,p.m.ikLegs[k]);
+   if(t>=1.25&&t<=1.55)minStretch=Math.min(minStretch,ratio);
+   if(t>=1.60&&p.feet[k].surface==='air')minTuck=Math.min(minTuck,ratio);
+  }
+ }
+ assert(minStretch>.73,'rear limbs should visibly extend during the forepaw reach');
+ assert(minTuck>.18,'hind hock must not collapse through its hip during tuck');
+ assert.equal(mountPose(MOUNT,6).m.rigBody.mountHind,0);
+});
