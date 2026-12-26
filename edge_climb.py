@@ -17,6 +17,7 @@ PAUSE=.45
 HOP_LAUNCH,HOP_GRIP,HOP_SECOND_GRIP=1.12,1.45,1.58
 W,H=304,240
 CREST,WALK=3.2,4.32
+JUMP_WALK,JUMP_PREP,JUMP_RECOVER,JUMP_APEX,JUMP_GRAVITY,JUMP_STEP,JUMP_TRAVEL=2.4,.86,.72,42,1500,103,310
 Y_OFFSETS=(0,-21,-34,-40,-39,-48,-60,-70,-80,-105,-120,-125,-130,-160,-175,-188,-191)
 
 def duration(cycles):return 2*MOUNT+2*cycles*CYCLE+PAUSE
@@ -78,6 +79,40 @@ def ledge_expected(t,cycles,height):
     progress=u*u*(.5-u)/.25**2 if u<.25 else 6-(6-u)**2*(.5-(6-u))/.25**2 if u>5.75 else u
     return "topwalk",height,200+103*progress/6
 
+def jump_flight_time(height):
+    return (math.sqrt(2*JUMP_GRAVITY*JUMP_APEX)+math.sqrt(2*JUMP_GRAVITY*(JUMP_APEX+height)))/JUMP_GRAVITY
+
+def jump_duration(height):return JUMP_WALK+JUMP_PREP+jump_flight_time(height)+JUMP_RECOVER
+
+def jump_expected(t,height):
+    if t<JUMP_WALK:
+        u=max(0,min(6,t/JUMP_WALK*6))
+        progress=u*u*(.5-u)/.25**2 if u<.25 else 6-(6-u)**2*(.5-(6-u))/.25**2 if u>5.75 else u
+        return "edgewalk",height,JUMP_STEP*progress/6
+    if t<JUMP_WALK+JUMP_PREP:return "prepare",height,JUMP_STEP
+    tau=t-JUMP_WALK-JUMP_PREP;flight=jump_flight_time(height)
+    if t<JUMP_WALK+JUMP_PREP+flight:
+        return "flight",height+math.sqrt(2*JUMP_GRAVITY*JUMP_APEX)*tau-.5*JUMP_GRAVITY*tau*tau,JUMP_STEP+(JUMP_TRAVEL-JUMP_STEP)*tau/flight
+    return "landing",0.,JUMP_TRAVEL
+
+def jump_plan(w,rects):
+    """Choose a clear outward arc from the current visible window segment."""
+    if not w.support or w.support.id==0 or w.flight:return None
+    l,t,r,b=w.work;floor=w.ground.top;source=w.support;height=floor-source.top
+    if not 160<=height<=540 or source.top<t+FOOT+JUMP_APEX+4:return None
+    if source not in surfaces_from_rects(rects,w.work):return None
+    options=[]
+    for rect in rects:
+        if rect.id!=source.id or rect.top!=source.top:continue
+        for side in (-1,1):
+            wall=rect.right if side>0 else rect.left
+            start=wall-side*155;end=start+side*JUMP_TRAVEL
+            if not source.contains(start) or not w.ground.contains(end):continue
+            bounds=(min(start,end)-HALF,source.top-FOOT-JUMP_APEX,max(start,end)+HALF,floor+4)
+            if bounds[0]<l or bounds[2]>r or any(p.id!=rect.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):continue
+            options.append((abs(w.x-start),rect,source,side,start,height))
+    return min(options,key=lambda p:p[0],default=None)
+
 @dataclass
 class Scene:
     side:int
@@ -127,24 +162,32 @@ class EdgeClimber:
         self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style="ledge",last_poll=now,target=rect,destination=dest,height=height)
         return True
 
+    def start_jump(self,w,rects,now,token):
+        if self.active:return False
+        plan=jump_plan(w,rects)
+        if not plan:return False
+        _,rect,source,side,x,height=plan
+        self.active=Scene(side,3,w.work,x,w.ground.top,token,now,style="ledgejump",last_poll=now,target=rect,destination=source,height=height,rise=height)
+        return True
+
     def scene_duration(self):
         s=self.active
-        return ledge_duration(s.cycles) if s.style=="ledge" else duration(s.cycles)
+        return jump_duration(s.height) if s.style=="ledgejump" else ledge_duration(s.cycles) if s.style=="ledge" else duration(s.cycles)
 
     def valid(self,w,rects,token,now):
         s=self.active
         if not s or token!=s.token or w.work!=s.work or now-s.last_poll>1.5:return False
-        if s.style=="ledge":
+        if s.style in ("ledge","ledgejump"):
             # Validate the exact planned window, not a newly selected substitute.
             # Other candidates must not hide the originally selected one.
             if not any(p==s.target for p in rects):return False
-            l,t,r,b=s.work;end=s.x+s.side*303
-            bounds=(min(s.x,end)-HALF,s.target.top-FOOT,max(s.x,end)+HALF,s.floor+4)
+            l,t,r,b=s.work;end=s.x+s.side*(JUMP_TRAVEL if s.style=="ledgejump" else 303)
+            bounds=(min(s.x,end)-HALF,s.target.top-FOOT-(JUMP_APEX if s.style=="ledgejump" else 0),max(s.x,end)+HALF,s.floor+4)
             if any(p.id!=s.target.id and overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects):return False
             if s.destination not in surfaces_from_rects(rects,w.work):return False
         elif not edge_clear(w.work,rects,s.side,s.cycles):return False
-        if s.stage=="approach":return bool(w.support and w.support.id==0 and not w.flight and now-s.issued<30)
-        return not w.flight and (s.style=="ledge" or abs(w.x-s.x)<=2)
+        if s.stage=="approach":return bool(w.support and (w.support==s.destination if s.style=="ledgejump" else w.support.id==0) and not w.flight and now-s.issued<30)
+        return not w.flight and (s.style in ("ledge","ledgejump") or abs(w.x-s.x)<=2)
 
     def limit_walk(self,w,dx):
         s=self.active
@@ -162,18 +205,18 @@ class EdgeClimber:
     def _request(self,now,t):
         self.serial+=1;s=self.active
         request=dict(op="climb",id=self.serial,cycles=s.cycles,t=t,style=s.style)
-        if s.style=="ledge":request["height"]=s.height
+        if s.style in ("ledge","ledgejump"):request["height"]=s.height
         self.pending=(request,now);self.worker.submit(request)
 
     def _validate(self,r,req):
         s=self.active;D=self.scene_duration()
         if not isinstance(r,dict) or r.get("error") or r.get("id")!=req["id"] or r.get("cycles")!=s.cycles or r.get("style","step")!=s.style:raise ValueError("Climb response mismatch")
         t=float(r["t"]);d=float(r["duration"]);rise=float(r["rise"]);phase=r["phase"]
-        if not all(map(math.isfinite,(t,d,rise))) or abs(d-D)>1e-7 or abs(t-min(req["t"],D))>1e-7 or not 0<=rise<=(s.height if s.style=="ledge" else s.cycles*STRIDE)+1e-6 or t<=s.last_t:
+        if not all(map(math.isfinite,(t,d,rise))) or abs(d-D)>1e-7 or abs(t-min(req["t"],D))>1e-7 or not 0<=rise<=(s.height+JUMP_APEX if s.style=="ledgejump" else s.height if s.style=="ledge" else s.cycles*STRIDE)+1e-6 or t<=s.last_t:
             raise ValueError("Invalid climb trajectory")
         dx=0.
-        if s.style=="ledge":
-            expected,erise,edx=ledge_expected(t,s.cycles,s.height)
+        if s.style in ("ledge","ledgejump"):
+            expected,erise,edx=jump_expected(t,s.height) if s.style=="ledgejump" else ledge_expected(t,s.cycles,s.height)
             dx=float(r["dx"])
             if r.get("height")!=s.height or not math.isfinite(dx) or phase!=expected or abs(dx-edx)>1e-5 or abs(rise-erise)>1e-5:
                 raise ValueError("Invalid ledge trajectory")
@@ -186,7 +229,16 @@ class EdgeClimber:
             if phase=="ascend" and rise+1e-6<s.rise or phase=="descend" and rise>s.rise+1e-6:raise ValueError("Wrong climb direction")
         planted=r["planted"]
         if type(planted) is not int:raise ValueError("Lost wall grip")
-        if s.style=="hop" and phase=="mount" and HOP_LAUNCH<=t<HOP_SECOND_GRIP:
+        if s.style=="ledgejump":
+            if phase=="flight":
+                if planted!=0:raise ValueError("Invalid airborne contact")
+            elif phase=="edgewalk":
+                if not 3<=planted<=4:raise ValueError("Invalid approach contact")
+            elif phase=="prepare":
+                if planted!=(4 if t-JUMP_WALK<.52 else 2):raise ValueError("Invalid launch contact")
+            elif phase=="landing":
+                if planted!=(2 if t-JUMP_WALK-JUMP_PREP-jump_flight_time(s.height)<.16 else 4):raise ValueError("Invalid landing contact")
+        elif s.style=="hop" and phase=="mount" and HOP_LAUNCH<=t<HOP_SECOND_GRIP:
             # Zero support is valid only in the bounded launch; one grip
             # is valid only until the second forepaw catches the edge.
             if planted!=(0 if t<HOP_GRIP else 1):raise ValueError("Invalid hop contact")
@@ -235,5 +287,7 @@ class EdgeClimber:
         if s and s.style=="ledge":
             w.x=s.x+s.side*303;w.y=s.destination.top
             w.support=w.last_surface=s.destination;w.flight=None
+        elif s and s.style=="ledgejump":
+            w.x=s.x+s.side*JUMP_TRAVEL;w.snap_ground()
         else:w.snap_ground()
         self.due=now+120;w.next_explore=now+35

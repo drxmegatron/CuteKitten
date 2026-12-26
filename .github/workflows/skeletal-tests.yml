@@ -37,6 +37,7 @@ on:
       - 'tools/climb_pose.cjs'
       - 'tools/natural_climb.cjs'
       - 'tools/ledge_crest.cjs'
+      - 'tools/ledge_jump.cjs'
       - 'edge_climb.py'
       - 'test_edge_climb.py'
       - 'tools/edge_climb_worker.cjs'

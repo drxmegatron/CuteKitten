@@ -561,3 +561,22 @@ crest duration are unchanged, and the corner, final idle pose and
 window geometry remain identical. Early overlay framing was adjusted
 to avoid clipping as the body lifts. No artwork or runtime dependencies
 have changed.
+
+### Stage 15.5 — Natural window-to-floor leap (experimental)
+With desktop awareness and climbing enabled for the silver kitten, use
+the existing **Jump down** menu action or type `jump down` while standing
+on a visible window ledge. A suitable side must offer a clear corridor
+to the desktop floor, enough headroom, and a 160–540 px drop. The ordinary
+legacy jump stays available when experimental climbing is disabled.
+The kitten walks to the edge on individually planted paws, lowers its
+body, drives off its rear paws, then flies along a constant-gravity
+trajectory (42 px apex, 1500 px/s² gravity). It pitches forward in the
+air, tucks the hind paws and extends the front paws, touches down
+front-first, brings the rear paws down within 0.16 seconds, compresses
+the four limbs, and recovers to the exact original idle frame.
+The trajectory is paired with the same original live rig PNG rendering
+and validated by the controller; it does not simulate injury, friction
+or a rigid-body collision solver. A moving, closed or newly obstructed
+window cancels to the existing normal physics. No automatic window
+leaps are introduced, and all prior climbing poses and artwork remain
+unchanged. Window information is read-only geometry.

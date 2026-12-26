@@ -7,6 +7,7 @@ const {draw}=require('./full.js');
 const {CYCLE}=require('./climb_pose.cjs');
 const {mountPose,hopPose,wallPose,S,MOUNT,PAUSE}=require('./natural_climb.cjs');
 const {crestPose,CREST,topWalk,WALK,crestOffset}=require("./ledge_crest.cjs");
+const {jumpSample,jumpDuration}=require("./ledge_jump.cjs");
 const W=304,H=240;
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 function duration(cycles){return 2*MOUNT+2*cycles*CYCLE+PAUSE}
@@ -34,6 +35,7 @@ function ledgeSample(t,cycles,height){
 }
 function valid(r){
  if(!(r&&r.op==='climb'&&Number.isSafeInteger(r.id)&&r.id>=0&&Number.isFinite(r.t)&&r.t>=0&&r.t<=30&&Number.isInteger(r.cycles)&&r.cycles>=3))return false;
+ if(r.style==='ledgejump')return r.cycles===3&&Number.isFinite(r.height)&&r.height>=160&&r.height<=540;
  if(r.style==='ledge'){const stride=(r.height-191)/(r.cycles*S);return r.cycles<=12&&Number.isFinite(r.height)&&stride>=23-1e-8&&stride<=33+1e-8;}
  return r.cycles<=8&&(r.style===undefined||r.style==='step'||r.style==='hop');
 }
@@ -42,7 +44,7 @@ async function createRenderer(){
  const c=createCanvas(W*2,H*2),g=c.getContext('2d'),out=createCanvas(W,H),o=out.getContext('2d');
  return r=>{
   if(!valid(r))throw new RangeError('invalid climb request');
-  const ledge=r.style==="ledge",D=ledge?ledgeDuration(r.cycles):duration(r.cycles),p=ledge?ledgeSample(r.t,r.cycles,r.height):sample(r.t,r.cycles,r.style);let png=idle;
+  const ledge=r.style==="ledge",jump=r.style==="ledgejump",D=jump?jumpDuration(r.height):ledge?ledgeDuration(r.cycles):duration(r.cycles),p=jump?jumpSample(r.t,r.height):ledge?ledgeSample(r.t,r.cycles,r.height):sample(r.t,r.cycles,r.style);let png=idle;
   if(p.t>0&&p.t<D){
    g.clearRect(0,0,c.width,c.height);o.clearRect(0,0,W,H);
    g.save();g.translate(p.x*2,p.y*2);g.rotate(p.angle);draw(g,sheet,p.m,0,0,S*2);g.restore();
@@ -56,7 +58,7 @@ async function createRenderer(){
    if(visible<1000)throw new RangeError('empty climb frame');
    o.putImageData(image,0,0);png=out.toBuffer('image/png');
   }
-  return {id:r.id,cycles:r.cycles,style:r.style||"step",t:p.t,duration:D,rise:p.rise,...(ledge?{dx:p.dx,height:r.height}:{}),phase:p.phase,planted:p.planted,png:png.toString('base64')};
+  return {id:r.id,cycles:r.cycles,style:r.style||"step",t:p.t,duration:D,rise:p.rise,...((ledge||jump)?{dx:p.dx,height:r.height}:{}),phase:p.phase,planted:p.planted,png:png.toString('base64')};
  };
 }
 async function main(){

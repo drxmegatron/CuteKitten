@@ -356,6 +356,7 @@ class Pet:
             self.save();self.prompt()
             return "Autonomous platform exploration "+("on." if self.state.data["desktop_explore"] else "off.")
         if cmd in ("perch","jump to window","jump down"):
+            if self.climb_active():return "Wait until I finish my current movement."
             self.stop_toy()
             if not self.world:return "Type desktop on first."
             if self.focus_end or self.state.data["quiet"]:return "Finish focus or quiet mode before exploring."
@@ -364,6 +365,12 @@ class Pet:
             if isinstance(self.route,Journey):self.route=None;self.motion.stop_walking(now)
             self.world.sync(self.work(),self.windows.scan(now,self.work(),force=True),now)
             if self.world.flight:return "My platform changed; wait for me to land."
+            if cmd=="jump down" and self.state.data.get("edge_climb",False) and self.state.data.get("coat","silver")=="silver" and self.world.support and self.world.support.id:
+                if not self.can_climb(self.state.data,starting=True,from_window=True):
+                    return "Let me stand and rest before jumping down."
+                if not self.climb.start_jump(self.world,self.windows.rects,now,self.interaction_id):
+                    return "No clear window-to-floor jumping path right now."
+                return "I'll approach the edge, leap down and land softly."
             targets=self.world.targets(include_ground=cmd=="jump down")
             if cmd=="jump down":targets=[(p,x) for p,x in targets if p.top>self.world.y]
             if not targets:
@@ -1391,7 +1398,7 @@ class Pet:
     def climb_active(self):
         return bool(getattr(getattr(self,"climb",None),"active",None))
 
-    def can_climb(self,d,starting=False):
+    def can_climb(self,d,starting=False,from_window=False):
         w=self.world
         return bool(w and not w.flight and self.drag is None and not self.dragged
             and d.get("edge_climb",False) and d.get("coat","silver")=="silver"
@@ -1401,7 +1408,7 @@ class Pet:
             and not self.motion.sequence and not self.motion.chase_end and not self.motion.queued
             and not self.motion.user_plan and not getattr(self.live,"active",None)
             and not getattr(self.lifelike,"active",None)
-            and (not starting or w.support and w.support.id==0 and self.motion.clip=="idle"))
+            and (not starting or w.support and (w.support.id!=0 if from_window else w.support.id==0) and self.motion.clip=="idle"))
 
     def cancel_climb(self,now):
         if not self.climb_active():return

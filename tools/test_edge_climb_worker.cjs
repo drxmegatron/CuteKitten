@@ -277,3 +277,43 @@ test('refined lip pull has continuous corner reaches and flexed hind knees',()=>
   }
  }
 });
+test('window leap uses ballistic displacement, hind launch, clear arc and cushioned front-first landing',()=>{
+ const {jumpSample,jumpDuration,flightTime,WALK_IN,PREP,APEX}=require('./ledge_jump.cjs');
+ const {KEYS,REST}=require('./ik_motion.cjs');
+ for(const height of [160,295,420,540]){
+  const D=jumpDuration(height);let peak=0,prior=null;
+  for(let i=0;i<=3000;i++){
+   const t=D*i/3000,p=jumpSample(t,height);peak=Math.max(peak,p.rise);
+   assert(p.error<1e-6&&p.dx>=-1e-7&&p.dx<=310+1e-7);
+   if(p.phase==='flight')assert.equal(p.planted,0);
+   if(p.phase==='prepare')assert.equal(p.planted,t-WALK_IN<.52?4:2);
+   if(p.phase==='landing')assert.equal(p.planted,t-WALK_IN-PREP-flightTime(height)<.16?2:4);
+   for(const k of KEYS){
+    const j=p.m.ikLegs[k],f=p.feet[k],dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+    assert(Math.abs(dist(j.root,j.knee)-REST[k].lengths[0])<1e-6);
+    assert(Math.abs(dist(j.knee,j.wrist)-REST[k].lengths[1])<1e-6);
+    if(p.phase==='flight'){
+     const y=height-p.rise+f.p[1]-235,x=p.dx+f.p[0]-152;
+     if(y>=0)assert(x>=155,'descending paw must clear the window edge');
+    }
+    if(prior&&p.phase===prior.phase&&['prepare','landing'].includes(p.phase)&&f.contact&&prior.feet[k].contact)
+     assert(dist(f.p,prior.feet[k].p)<1e-7,'planted launch/landing paws cannot slide');
+   }prior=p;
+  }
+  assert(Math.abs(peak-height-APEX)<.01);
+  assert.equal(prior.rise,0);assert.equal(prior.dx,310);assert.equal(prior.planted,4);
+ }
+});
+test('natural jump down renders full flight and exact idle endpoint without clipping',async()=>{
+ const {jumpDuration}=require('./ledge_jump.cjs');
+ const render=await createRenderer(),idle=fs.readFileSync(path.join(__dirname,'../art/idle/0.png')).toString('base64');
+ for(const height of [160,295,540]){
+  const D=jumpDuration(height);
+  for(let i=0;i<=Math.ceil(D*30);i++){
+   const t=Math.min(D,i/30),r=render({op:'climb',id:i,cycles:3,height,t,style:'ledgejump'});
+   assert.equal(r.style,'ledgejump');assert.equal(r.height,height);
+   if(t===0||t===D)assert.equal(r.png,idle);
+  }
+ }
+ assert(!valid({op:'climb',id:0,cycles:3,t:0,height:700,style:'ledgejump'}));
+});
