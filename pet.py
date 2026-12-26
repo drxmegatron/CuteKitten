@@ -2,6 +2,8 @@
 import ctypes
 import base64
 from lifelike import LifelikePlayer
+from live_rig import LivePlayer, POLL as LIVE_POLL
+import shutil
 import traceback
 import sys
 from brain import DATA
@@ -59,6 +61,7 @@ class Pet:
         self.y = float(max(self.y0, self.y1-H))
         self.motion=Motion(time.monotonic())
         self.lifelike=LifelikePlayer(time.monotonic())
+        self.live=LivePlayer(time.monotonic())
         self.windows=Win32Windows()
         self.world=None
         self.air_action=None
@@ -279,7 +282,7 @@ class Pet:
                 and d["energy"]>=55 and d["fullness"]>=30 and now>=self.toy_due
                 and self.motion.clip=="idle" and 1.2<=now-self.motion.start<=8
                 and not self.motion.sequence and not self.motion.user_plan
-                and not self.motion.chase_end and self.route is None and not getattr(getattr(self,"lifelike",None),"active",None)):
+                and not self.motion.chase_end and self.route is None and not self.body_active()):
             self.toy_due=now+150
             self.start_toy(now)
         g=self.toy
@@ -556,7 +559,7 @@ class Pet:
         return "I'll "+", then ".join(actions)+"."
 
     def menu(self,event):
-        if self.lifelike.active:self.interaction_id+=1
+        if self.body_active():self.interaction_id+=1
         self.stop_toy()
         self.drag=None
         self.dragged=False
@@ -570,6 +573,9 @@ class Pet:
         m.add_command(label="Lifelike motion (experimental): "+("ON" if self.state.data.get("lifelike_motion") else "OFF"),
                       command=lambda:self.say(self.lifelike_command("lifelike off" if self.state.data.get("lifelike_motion") else "lifelike on"),5,True))
         m.add_command(label="Try lifelike routine",command=lambda:self.say(self.lifelike_command("lifelike demo"),5,True))
+        m.add_command(label="Live skeletal motion (experimental): "+("ON" if self.state.data.get("live_rig") else "OFF"),
+                      command=lambda:self.say(self.live_command("live off" if self.state.data.get("live_rig") else "live on"),5,True))
+        m.add_command(label="Try live skeletal routine",command=lambda:self.say(self.live_command("live demo"),5,True))
         m.add_separator()
         for label,key in [("Pet","pet"),("Feed","feed"),("Play with butterfly","play"),
                           ("Stretch","stretch"),("Sit","sit"),("Groom","groom"),("Yawn","yawn"),("Surprise me","surprise me"),("Study 25 min","study 25"),("Break","break"),("Run","run"),("Jump","jump"),("Wake up" if self.motion.sleeping else "Sleep","sleep")]:
@@ -655,6 +661,8 @@ class Pet:
 
     def command(self,text):
         cmd=normalize(text)
+        if cmd in ("live on","live off","live demo"):
+            return self.live_command(cmd)
         if cmd in ("lifelike on","lifelike off","lifelike demo"):
             return self.lifelike_command(cmd)
         coat=self.coat_command(cmd)
@@ -767,7 +775,7 @@ class Pet:
         if self.controls is None or not self.controls.winfo_exists():
             return
         d=self.state.data
-        status="Playing with ball" if self.toy else ("Lifelike routine" if self.lifelike.active else self.motion.clip.title())
+        status="Playing with ball" if self.toy else ("Live skeletal routine" if self.live.active else "Lifelike routine" if self.lifelike.active else self.motion.clip.title())
         if self.focus_end:
             status+="  /  Focus on"
         elif self.break_end:
@@ -832,6 +840,8 @@ class Pet:
         if messagebox.askyesno("Reset memory?", "Delete saved notes, counters and preferences?", parent=self.root):
             self.stop_toy()
             from brain import DEFAULT
+            self.live.cancel(time.monotonic())
+            self.lifelike.cancel(time.monotonic())
             self.state.data = dict(DEFAULT, notes=[])
             self.image.cache_clear();self.eye_image.cache_clear();self.last_stamp=None;self.last_eye_stamp=None
             self.history.clear()
@@ -942,6 +952,8 @@ class Pet:
         now=time.monotonic()
         if cmd=="lifelike off":
             d["lifelike_motion"]=False
+            d["live_rig"]=False
+            self.live.cancel(now)
             self.lifelike.cancel(now)
             self.lifelike.pack.close()
             self.save()
@@ -955,6 +967,8 @@ class Pet:
             return "Motion pack missing or invalid. Place CuteKitten_Stage10_Motion_Pack.zip beside pet.py."
         d["lifelike_motion"]=True
         if cmd=="lifelike demo":
+            d["live_rig"]=False
+            self.live.cancel(now)
             self.interaction_id+=1
             self.lifelike.cancel(now)
             self.lifelike.demo=True
@@ -962,12 +976,13 @@ class Pet:
         self.prompt()
         return "Lifelike routine queued for a safe idle moment." if cmd=="lifelike demo" else "Lifelike motion on."
 
-    def lifelike_tick(self,now,d,air,toy):
-        # Legacy behaviour is untouched by default; only ground-level silver
-        # idle sessions can opt in. Native flights, toy play, and user commands
-        # always take precedence over experimental story playback.
-        player=self.lifelike
-        eligible=(d.get("lifelike_motion",False) and d.get("coat","silver")=="silver"
+    def body_active(self):
+        return bool(getattr(getattr(self,"lifelike",None),"active",None) or
+                    getattr(getattr(self,"live",None),"active",None))
+
+    def body_context(self,d,air,toy,player,enabled):
+        # Both experimental renderers use exactly the same ground and priority rules.
+        eligible=(enabled and d.get("coat","silver")=="silver"
                   and d["roam"] and not d["quiet"] and not self.focus_end
                   and self.drag is None and not self.dragged and not air and not toy
                   and self.toy is None and self.toy_pending is None and self.route is None
@@ -985,6 +1000,80 @@ class Pet:
             eligible=eligible and abs(self.y-(self.y1-H))<=1
         if player.active and player.last_x is not None and abs(self.x-player.last_x)>1:
             eligible=False
+        return eligible,lo,hi
+
+    def live_command(self,cmd):
+        d=self.state.data
+        now=time.monotonic()
+        if cmd=="live off":
+            d["live_rig"]=False
+            self.live.cancel(now)
+            self.save();self.prompt()
+            return "Live skeletal motion off."
+        if d.get("coat","silver")!="silver":
+            return "Live skeletal motion is currently available for the original silver coat only."
+        if shutil.which("node") is None:
+            return "Install Node.js and run Setup_Live_Rig.cmd first. Original animations are unchanged."
+        d["live_rig"]=True
+        self.lifelike.cancel(now)
+        if cmd=="live demo":
+            self.interaction_id+=1
+            self.live.cancel(now)
+            self.live.demo=True
+        self.save();self.prompt()
+        return "Live routine queued for a safe idle moment." if cmd=="live demo" else "Live skeletal motion on."
+
+    def live_tick(self,now,d,air,toy):
+        player=self.live
+        eligible,lo,hi=self.body_context(d,air,toy,player,d.get("live_rig",False))
+        if not eligible:
+            if player.active:player.cancel(now)
+            return None
+        if not player.active and (not player.ready(now) or d["energy"]<30 or d["fullness"]<30):
+            return None
+        try:
+            if not player.active and not player.start(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id):
+                return None
+            frame=player.step(now,lo,hi,self.interaction_id)
+            if frame is None:
+                if not player.active:return None
+                # Renderer is working; never block Tk or move without a paired image.
+                self.motion.account(now,d);self.motion.last=now
+                return LIVE_POLL
+            stamp=("live_"+str(frame.seed),frame.serial,frame.direction)
+            self.display_body_frame(stamp,frame.png,frame.direction)
+            self.x=frame.x
+            if self.world:self.world.x=self.x+HALF
+            self.motion.direction=frame.direction
+            self.motion.account(now,d);self.motion.last=now
+            if self.last_eye_stamp is not None:
+                self.canvas.itemconfigure(self.eye_sprite,state="hidden")
+                self.last_eye_stamp=None;self.eye_photo=None
+            if frame.done:
+                self.motion.enter("idle",now)
+                d["energy"]=max(0,d["energy"]-(2 if frame.mood=="relaxed" else 5))
+            self.bound(stamp);self.position()
+            return LIVE_POLL
+        except Exception:
+            player.cancel(now)
+            d["live_rig"]=False
+            self.problem="Live renderer unavailable. Run Setup_Live_Rig.cmd; using existing animations."
+            self.say(self.problem,5,True)
+            self.last_stamp=None
+            return None
+
+    def display_body_frame(self,stamp,raw,direction):
+        photo=tk.PhotoImage(master=self.root,data=base64.b64encode(raw),format="png")
+        if direction<0:
+            mirror=tk.PhotoImage(master=self.root)
+            self.root.tk.call(str(mirror),"copy",str(photo),"-subsample",-1,1)
+            photo=mirror
+        self.canvas.itemconfigure(self.sprite,image=photo)
+        self.photo=photo;self.last_stamp=stamp
+
+    def lifelike_tick(self,now,d,air,toy):
+        player=self.lifelike
+        eligible,lo,hi=self.body_context(d,air,toy,player,d.get("lifelike_motion",False))
         if not eligible:
             if player.active:player.cancel(now)
             return None
@@ -999,13 +1088,7 @@ class Pet:
             # Decode before moving the window; corrupt frame falls back cleanly.
             if stamp!=self.last_stamp:
                 raw=player.pack.png(frame.mood,frame.index)
-                photo=tk.PhotoImage(master=self.root,data=base64.b64encode(raw),format="png")
-                if frame.direction<0:
-                    mirror=tk.PhotoImage(master=self.root)
-                    self.root.tk.call(str(mirror),"copy",str(photo),"-subsample",-1,1)
-                    photo=mirror
-                self.canvas.itemconfigure(self.sprite,image=photo)
-                self.photo=photo;self.last_stamp=stamp
+                self.display_body_frame(stamp,raw,frame.direction)
             self.x=frame.x
             if self.world:self.world.x=self.x+HALF
             self.motion.direction=frame.direction
@@ -1214,7 +1297,7 @@ class Pet:
         if (self.toy is None and self.toy_pending is None and d.get("desktop_explore",True) and d["roam"] and not self.blocked()
                 and not d["quiet"] and d["energy"]>=45 and self.motion.clip=="idle"
                 and not self.motion.sequence and not self.motion.chase_end
-                and now>=w.next_explore and not getattr(getattr(self,"lifelike",None),"active",None)):
+                and now>=w.next_explore and not self.body_active()):
             w.next_explore=now+28
             targets=w.targets(include_ground=True)
             if targets:
@@ -1271,7 +1354,10 @@ class Pet:
             cursor=(px-self.x-W/2,0 if self.world and self.world.support else py-self.y-H+90)
         air=self.physics_tick(now,d)
         toy=None if air else self.toy_tick(now,d)
-        lifelike_delay=self.lifelike_tick(now,d,air,toy) if d.get("lifelike_motion",False) or getattr(getattr(self,"lifelike",None),"active",None) else None
+        # Live mode takes precedence; the cached mode remains a separate fallback.
+        lifelike_delay=self.live_tick(now,d,air,toy) if d.get("live_rig",False) or getattr(getattr(self,"live",None),"active",None) else None
+        if lifelike_delay is None and not d.get("live_rig",False):
+            lifelike_delay=self.lifelike_tick(now,d,air,toy) if d.get("lifelike_motion",False) or getattr(getattr(self,"lifelike",None),"active",None) else None
         if lifelike_delay is not None:
             self.caption(now)
             if now>=self.status_at:
@@ -1325,6 +1411,7 @@ class Pet:
         self.closed=True
         self.coats.close()
         self.lifelike.pack.close()
+        self.live.cancel(time.monotonic())
         self.stop_toy(reset_motion=False)
         self.save()
         if self.timer is not None:

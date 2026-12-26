@@ -160,3 +160,60 @@ python -m unittest discover
 ```
 
 No Node.js, Python packages or network access required for the pet itself.
+
+## Stage 11: genuine on-demand body rendering (optional)
+
+Live mode no longer needs the Stage 10 PNG cache. A local Node worker creates
+a new seeded Stage 9 sequence for each activity, solves the limb IK at each
+requested instant and paints the existing Ginger artwork in a 304×240 image.
+The original neutral PNG is used at both endpoints. The same renderer and
+head artwork are unchanged; only the active body angles, timing and selected
+paw differ by seed. Native body travel is paired with each returned PNG.
+
+The Python client submits one outstanding request to a dedicated pipe-I/O
+thread and polls asynchronously from Tk. It never waits for renderer startup,
+PNG generation or shutdown on the main thread. Requests target 24 fps; if
+rendering is slow, old time samples are skipped and the last matching
+pose/position is held until a new pair arrives. The scene is cancelled on a
+large clock gap, screen/support change, invalid pose, stale response, timeout,
+user interaction or higher-priority activity. Worker processes are closed
+at scene completion, cancellation or shutdown. Native ledges are excluded.
+Live failure disables only live mode; the previously enabled cached mode
+can take over, otherwise the legacy player continues.
+
+### Enable on the laptop
+
+- Update the `skeletal-lab` branch. Start the normal pet once to ensure the
+  bundled artwork is extracted, then close it.
+- For this optional mode only, install Node.js (22 LTS or newer, appropriate
+  to the laptop architecture) with npm. Run `Setup_Live_Rig.cmd` once.
+  It installs the pinned canvas dependency and checks that the worker starts.
+  If that dependency is unavailable for the machine, retain cached/normal mode.
+- Start Ginger with the usual launcher. Right-click **Try live skeletal
+  routine** for a demo at the next safe idle moment, or turn on **Live skeletal
+  motion (experimental)**. Type `live demo`, `live on` or `live off` in Talk.
+- Stage 10 cached motion is still available separately. Set **Lifelike motion
+  (experimental)** off to disable both new modes. Both modes require the
+  original silver coat, roaming enabled and ground-level placement.
+
+This is live body pose generation, not an arbitrary movement planner: the
+independent behaviour scheduler still selects a family of authored routines,
+and the rig interpolates valid motions within each one. Full-body and
+v6.4.3 head tracking have not been replaced. Continuous interruption
+blending and dynamic navigation/locomotion remain later milestones. The
+render target is 24 fps, not a guaranteed measured frame rate on ARM64.
+Original mode and Stage 10 still need no additional runtime packages.
+
+### Regression
+
+After setup, run:
+```
+node --test tools/test_skeletal_rig.cjs tools/test_ik_motion.cjs tools/test_motion_sequence.cjs tools/test_live_rig.cjs
+python -m unittest discover
+```
+
+The live tests sample actual on-demand PNGs across different seeds, validate
+exact idle endpoints, reject stale/unsafe results, exercise async waiting and
+user priority, and perform a real Python-to-Node round trip. Tests with
+the actual optional dependency can be made mandatory by setting
+`LIVE_RIG_REQUIRED=1` in the Python test environment.

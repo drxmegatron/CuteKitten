@@ -18,6 +18,11 @@ on:
       - 'pet.py'
       - 'brain.py'
       - 'test_lifelike_runtime.py'
+      - 'live_rig.py'
+      - 'test_live_rig.py'
+      - 'tools/live_rig_worker.cjs'
+      - 'tools/test_live_rig.cjs'
+      - 'Setup_Live_Rig.cmd'
       - '.github/workflows/skeletal-tests.yml'
   workflow_dispatch:
 jobs:
@@ -35,9 +40,12 @@ jobs:
           python-version: '3.11'
       - run: python prepare_assets.py
       - run: npm install --prefix tools --no-save --no-package-lock @napi-rs/canvas@0.1.100
+      - run: node --test tools/test_live_rig.cjs
       - run: node tools/render_runtime_pack.cjs lifelike_frames
       - run: python tools/zip_runtime_pack.py
       - run: python -m unittest discover
+        env:
+          LIVE_RIG_REQUIRED: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: Stage10-motion-pack
