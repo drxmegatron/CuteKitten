@@ -2,6 +2,7 @@
 from collections import deque
 
 from desktop_world import IconPerch, clamp
+from edge_climb import jump_plans_from, ledge_plans
 from icon_explore import IconTrip, arc_clear, center
 from intelligent_explore import Waypoint, zone
 
@@ -41,16 +42,30 @@ class ConnectedTrip(IconTrip):
                     w, rects, root, tx, w.ground, launch):
                 queue.append((launch, [(root, tx)]))
         choices = []
+        mounts = {}
         # Explicit expansion budget even on crowded desktops.
         for _ in range(32):
             if not queue:
                 break
             launch, path = queue.popleft()
             source, x = path[-1]
-            if source.id > 0:
+            if isinstance(source, IconPerch):
+                if source not in mounts:
+                    mounts[source] = [
+                        (rect, side, start) for _, rect, dest, side, _, start, _ in
+                        ledge_plans(w, rects, perch=source)
+                        if jump_plans_from(w, rects, dest, start+side*303)
+                    ]
+                for rect, side, start in mounts[source]:
+                    previous, px = path[-2] if len(path)>1 else (w.ground, launch)
+                    if (cls.clear(w, rects, previous, px, source, start) and
+                            cls.clear(w, rects, source, start, previous, px)):
+                        choices.append((len(path)+4+rng.random(), launch,
+                                        path[:-1]+[(source,start)], (rect,side)))
+            else:
                 visits = data["explore_visits"][zone(w.work, x, source.top)]
                 score = len(path) + rng.uniform(0, 1.3) - min(2, visits * .2)
-                choices.append((score, launch, path))
+                choices.append((score, launch, path, None))
             if len(path) >= 5:
                 continue
             for target, tx in neighbors(w, source, x):
@@ -63,8 +78,10 @@ class ConnectedTrip(IconTrip):
                     queue.append((launch, path + [(target, tx)]))
         if not choices:
             return None
-        _, launch, path = max(choices, key=lambda choice: choice[0])
+        _, launch, path, mount = max(choices, key=lambda choice: choice[0])
         trip = cls((0, launch, [p for p, _ in path]), w, now, token)
+        trip.mount = mount
+        trip.outbound = len(path)
         trip.stops = path + path[-2::-1] + [(w.ground, launch)]
         trip.recovering = False
         trip.look_until = now + rng.uniform(.25, .65)
@@ -93,17 +110,25 @@ class ConnectedTrip(IconTrip):
             return "abort", None
         if now < self.look_until:
             return "look", Waypoint("look", self.launch, w.ground)
+        if self.mount and self.index == self.outbound and now >= self.ready_at:
+            if self.mount[0] in rects and w.support == self.high:
+                return "mount", self.mount
+            self.mount = None
+            self.recovering = True
         action, point = super().next(w, data, rng, now, token, rects)
         if action == "abort" and w.support and w.support.id and self.replans < 3:
             path = self.retreat(w, rects)
             if path:
                 self.replans += 1
                 self.recovering = True
+                self.mount = None
                 self.stops = self.stops[:self.index] + path
                 self.route_geometry = self.prepare_at = None
                 return "wait", None
         if action == "wait" and self.landed_at is not None and now-self.landed_at >= .69:
             if self.index < len(self.stops):
+                if self.mount and self.index == self.outbound:
+                    return "look", Waypoint("look", w.x+self.mount[1]*148, w.support)
                 return "look", Waypoint("look", self.stops[self.index][1], w.support)
         return action, point
 
@@ -111,3 +136,5 @@ class ConnectedTrip(IconTrip):
         super().landed(now, w)
         if w and w.support and self.index < len(self.stops):
             self.ready_at = now + .78
+            if self.mount and self.index == self.outbound:
+                self.ready_at = now + 1.25

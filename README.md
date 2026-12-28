@@ -81,12 +81,14 @@ keeps its session data in memory.
 With the silver coat, roaming, desktop awareness, intelligent exploration,
 autonomous exploration, climbing and icon stepping stones enabled, use
 `explore now` or wait for an eligible trip. The planner checks up to five
-outbound hops and their return arcs. The kitten can jump from an icon to a
-window top, visit a nearby top, retrace its steps and approach a climb from
-the floor. A climb needs a clear return corridor and enough energy. Existing
+outbound hops and their return arcs. When an icon supports the wall mount,
+the kitten can climb directly from it, pull up, walk across the ledge and
+leap back to the floor. Other routes can jump from an icon to a window top,
+visit a nearby top, retrace the hops and approach a climb from the floor.
+A climb needs a clear return corridor and enough energy. Existing
 single-mode adventures remain available when a mixed route is unavailable.
 
-In the preview, **Connected Adventure** uses a seeded three-icon scene and
+In the preview, **Connected Adventure** uses a seeded two-icon wall transfer and
 shortens the summit rest to three seconds. **Moving obstacle** moves the
 window out of reach, **Interrupted climb** removes the wall during ascent,
 and **Lost landing** removes a perch during a jump. The Node readout samples

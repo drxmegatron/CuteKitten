@@ -5,7 +5,7 @@ from unittest.mock import patch
 import test_controls
 from connected import ConnectedTrip
 from desktop_world import World, WindowRect, IconPerch
-from developer_preview import WORK, STONES, TOWER, PreviewGeometry, PreviewIcons
+from developer_preview import WORK, STONES, TOWER, WALL, MOUNT_STONES, PreviewGeometry, PreviewIcons
 from motion import Motion
 
 
@@ -44,6 +44,45 @@ class ConnectedTests(unittest.TestCase):
         self.advance(lambda p: p.climb.active)
         self.assertTrue(self.obj.climb.active.autonomous)
         self.assertEqual(self.obj.climb.active.style, "ledge")
+
+    def elevated_scene(self):
+        p = self.obj
+        p.windows.rects = (WALL,)
+        p.icons.raw = MOUNT_STONES
+        p.world.x = 237
+        p.world.sync(WORK, p.desktop_platforms(self.now), self.now)
+        return p
+
+    def test_direct_transfer_keeps_paw_height(self):
+        p = self.elevated_scene()
+        self.advance(lambda p: p.route and p.route.index == 1)
+        self.assertEqual(p.world.y, 614)
+        self.advance(lambda p: p.climb.active)
+        scene = p.climb.active
+        self.assertEqual(scene.perch, p.world.support)
+        self.assertEqual((scene.floor, scene.height), (574, 236))
+        self.assertAlmostEqual(scene.x, p.world.x, places=2)
+        self.assertTrue(p.climb.valid(p.world, (WALL,), p.interaction_id, self.now))
+        p.climb.finish(self.now, p.world)
+        self.assertEqual(p.world.y, WALL.top)
+        self.assertTrue(p.climb.start_jump(p.world, (WALL,), self.now, p.interaction_id))
+
+    def test_lost_wall_before_grip_retraces_icons(self):
+        p = self.elevated_scene()
+        self.advance(lambda p: p.route and p.route.index == 2)
+        p.windows.rects = ()
+        self.advance(lambda p: p.world.support == p.world.ground)
+        self.assertTrue(p.route.recovering)
+
+    def test_interruption_at_zero_rise_uses_gravity(self):
+        p = self.elevated_scene()
+        self.advance(lambda p: p.climb.active)
+        p.climb.active.stage = "climbing"
+        p.world.support = None
+        p.cancel_climb(self.now)
+        self.assertEqual(p.world.y, 574)
+        self.assertIsNotNone(p.world.flight)
+        self.advance(lambda p: p.world.support == p.world.ground)
 
     def test_changed_geometry(self):
         self.advance(lambda p: isinstance(p.world.support, IconPerch))

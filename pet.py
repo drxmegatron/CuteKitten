@@ -1391,6 +1391,9 @@ class Pet:
                 if isinstance(self.route,ConnectedTrip) and self.route.index<len(self.route.stops):
                     destination,px=self.route.stops[self.route.index]
                     py=destination.top-90
+                    if self.route.mount and self.route.index==self.route.outbound:
+                        px=self.world.x+self.route.mount[1]*148
+                        py=self.route.mount[0].top
                 else:
                     px,py=(self.toy.ball,self.toy.floor-13) if self.toy else self.pointer()
                 if (px,py)==(-1,-1):
@@ -1527,6 +1530,9 @@ class Pet:
             # Always refresh anonymous window geometry; never move into a
             # newly covered edge. The normal physics synchronizes on return.
             work=self.work();self.windows.scan(now,work)
+            if s.perch and s.rise<=1 and (not d.get("icon_explore") or
+                    s.perch not in self.desktop_platforms(now)):
+                self.cancel_climb(now);return None
             if work!=s.work or not self.can_climb(d) or (s.autonomous and not (d.get("desktop_explore",True) and d.get("intelligent_explore",True))) or not c.valid(w,self.windows.rects,self.interaction_id,now):
                 self.cancel_climb(now);return None
             s.last_poll=now
@@ -1618,6 +1624,19 @@ class Pet:
         icon_trip=isinstance(journey,IconTrip)
         action,wp=(journey.next(w,d,self.motion.rng,now,self.interaction_id,self.windows.rects)
                    if icon_trip else journey.next(w,d,self.motion.rng,now,self.interaction_id))
+        if action=="mount":
+            rect,side=wp
+            if self.climb.start_ledge(w,self.windows.rects,side,now,self.interaction_id,
+                                      target=rect,autonomous=True,perch=w.support):
+                self.route=None
+                self.motion.stop_walking(now)
+                self.motion.direction=side
+                self.motion.decide=now+2
+                remember(d,self.work(),w.x,w.y)
+            else:
+                journey.mount=None
+                journey.recovering=True
+            return None
         if action=="look":
             self.motion.stop_walking(now)
             target=journey.stops[journey.index][1] if abs(wp.x-w.x)<=3 else wp.x
@@ -1672,7 +1691,7 @@ class Pet:
         if w is None or self.drag is not None:return None
         had_flight=w.flight is not None
         w.sync(self.work(),self.desktop_platforms(now,force=bool(w.support and w.support.id>0 and now-self.windows.last>=.16)),now)
-        if isinstance(w.support,IconPerch) and not isinstance(self.route,IconTrip):
+        if isinstance(w.support,IconPerch) and not isinstance(self.route,IconTrip) and not self.climb_active():
             # Never let normal roam/idle animations balance on a tiny perch.
             w.drop(now,w.x,w.y)
         if w.flight and not had_flight:

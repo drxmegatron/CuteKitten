@@ -21,6 +21,8 @@ from pet import JUMP_CONTACT, Pet
 TITLE = "Cute Kitten | Developer Testing Mode (Stage 18)"
 CONNECTED = ("Connected Adventure", "Moving obstacle", "Interrupted climb", "Lost landing")
 TOWER = WindowRect(3, 410, 350, 790, 648)
+WALL = WindowRect(4, 410, 338, 790, 648)
+MOUNT_STONES = ((124, 614, 220, 645), (214, 574, 310, 606))
 STONES = ((148, 556, 244, 598), (168, 470, 264, 512), (197, 385, 293, 427))
 WORK = (0, 0, 820, 648)
 LEDGE = WindowRect(1, 410, 530, 790, WORK[3])
@@ -276,7 +278,8 @@ class DeveloperPreview(Pet):
         if connected:
             self.state.data["explore_visits"] = [0]*9
             self.state.data["temperament"] = 100
-        self.icons.raw = STONES if connected else TEST_ICONS
+        direct = test in ("Connected Adventure", "Interrupted climb")
+        self.icons.raw = MOUNT_STONES if direct else STONES if connected else TEST_ICONS
         self.canvas.delete("fixture")
         self.motion.first = False
         self.motion.direction = 1
@@ -291,12 +294,12 @@ class DeveloperPreview(Pet):
                              ("adventure", test == "adventure"), ("icons", test == "icons")):
             self.canvas.itemconfigure(tag, state="normal" if visible and not connected else "hidden")
         if connected:
-            self.windows.rects = (TOWER,)
+            self.windows.rects = (WALL if direct else TOWER,)
             self.draw_fixture()
             self.icon_due = self.climb.window_due = now
             self.climb.due = now + 100
         w = self.world
-        w.x = 261 if connected else {"climb": 212, "icons": 261}.get(test, START_X)
+        w.x = 237 if direct else 261 if connected else {"climb": 212, "icons": 261}.get(test, START_X)
         w.snap_ground()
         w.landed = False
         w.sync(self.work(), self.desktop_platforms(now, force=True), now)

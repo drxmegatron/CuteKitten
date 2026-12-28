@@ -41,9 +41,9 @@ def edge_clear(work,rects,side,cycles):
     bounds=(l,b-4-FOOT-height,l+W,b) if side<0 else (r-W,b-4-FOOT-height,r,b)
     return not any(overlaps(bounds,(p.left,p.top,p.right,p.bottom)) for p in rects)
 
-def ledge_plans(w,rects,side=None):
-    """Only floor-adjacent window sides with a fully visible destination."""
-    l,t,r,b=w.work;floor=w.ground.top;options=[]
+def ledge_plans(w,rects,side=None,*,perch=None):
+    """Validate the full climb corridor from the floor or a supported perch."""
+    l,t,r,b=w.work;floor=perch.top if perch else w.ground.top;options=[]
     surfaces=surfaces_from_rects(rects,w.work)
     for rect in rects:
         height=floor-rect.top;ascent=height-191
@@ -53,6 +53,7 @@ def ledge_plans(w,rects,side=None):
             if side is not None and direction!=side:continue
             wall=rect.left if direction>0 else rect.right
             x=wall-direction*148;end=wall+direction*155
+            if perch and (not perch.contains(x) or rect.bottom<floor):continue
             if not w.ground.contains(x):continue
             dest=next((p for p in surfaces if p.id==rect.id and p.contains(end)),None)
             if not dest:continue
@@ -141,6 +142,7 @@ class Scene:
     height:float=0
     autonomous:bool=False
     return_geometry:tuple|None=None
+    perch:object=None
 
 @dataclass(frozen=True)
 class Frame:
@@ -165,15 +167,24 @@ class EdgeClimber:
         self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style=style,last_poll=now)
         return True
 
-    def start_ledge(self,w,rects,side,now,token,*,target=None,autonomous=False):
-        if self.active or w.flight or not w.support or w.support.id!=0:return False
-        options=ledge_plans(w,rects,side)
+    def start_ledge(self,w,rects,side,now,token,*,target=None,autonomous=False,perch=None):
+        if self.active or w.flight or not w.support:return False
+        if perch is None:
+            if w.support.id!=0:return False
+        elif not autonomous or w.support!=perch or perch not in w.surfaces or perch.id>=0:
+            return False
+        options=ledge_plans(w,rects,side,perch=perch)
         if target is not None:options=[p for p in options if p[1]==target]
         plan=min(options,key=lambda p:p[0],default=None)
         if not plan:return False
         if autonomous and not jump_plans_from(w,rects,plan[2],plan[5]+plan[3]*303):return False
         _,rect,dest,side,cycles,x,height=plan
-        self.active=Scene(side,cycles,w.work,x,w.ground.top,token,now,style="ledge",last_poll=now,target=rect,destination=dest,height=height,autonomous=autonomous,return_geometry=tuple(rects) if autonomous else None)
+        if perch:
+            # Collision substeps interpolate the crossing a fraction of a pixel
+            # before the analytic endpoint. Align without taking a walking step.
+            if abs(w.x-x)>.25:return False
+            w.x=x
+        self.active=Scene(side,cycles,w.work,x,w.y,token,now,style="ledge",last_poll=now,target=rect,destination=dest,height=height,autonomous=autonomous,return_geometry=tuple(rects) if autonomous else None,perch=perch)
         return True
 
     def start_jump(self,w,rects,now,token,*,autonomous=False):
@@ -203,7 +214,9 @@ class EdgeClimber:
                 if not jump_plans_from(w,rects,s.destination,s.x+s.side*303):return False
                 s.return_geometry=tuple(rects)
         elif not edge_clear(w.work,rects,s.side,s.cycles):return False
-        if s.stage=="approach":return bool(w.support and (w.support==s.destination if s.style=="ledgejump" else w.support.id==0) and not w.flight and now-s.issued<30)
+        if s.stage=="approach":
+            expected=s.destination if s.style=="ledgejump" else s.perch or w.ground
+            return bool(w.support==expected and not w.flight and now-s.issued<30)
         return not w.flight and (s.style in ("ledge","ledgejump") or abs(w.x-s.x)<=2)
 
     def limit_walk(self,w,dx):
@@ -298,7 +311,7 @@ class EdgeClimber:
             self.window_due=max(self.window_due,now+95)
             if w and s.autonomous:w.next_explore=max(w.next_explore,now+35)
         if w and s and s.stage=="climbing" and not w.flight:
-            if s.rise>1:w.drop(now,w.x,w.y)
+            if s.rise>1 or s.perch:w.drop(now,w.x,w.y)
             else:w.snap_ground()
 
     def finish(self,now,w):
