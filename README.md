@@ -114,6 +114,26 @@ Use the bottom row of the developer preview to try each behavior.
 outside the scene. **Autonomous play** shortens the wait between decisions
 and retains the normal personality and activity checks.
 
+## Stage 20 daily life
+
+The desktop pet chooses one follow-up at a time after an autonomous action.
+It uses the existing emotion, hunger, energy and affection data alongside
+recent activity, available room and familiar resting areas. It can walk
+one complete stride to a better nap spot on the same surface. No extra
+model, network access, or saved location history is required.
+
+The last row in Developer Testing Mode offers six scenarios. Wake up
+starts near the end of a nap. Play cycle uses a practice dot. Explore &
+rest puts a window nearby as nap time approaches. Interrupt requests
+petting during a seated pose. Daily life enables autonomous decisions,
+live motion and exploration on the preview desktop.
+
+24 h simulation runs the production motion scheduler at quarter-second
+intervals in small batches with synthetic meals and focus periods. The
+visible sleeping kitten runs in real time. The totals count clip starts,
+including returns to idle. Reset cancels the simulation. This exercise
+does not simulate Windows geometry or benchmark the rendering worker.
+
 ## Credits
 
 See ASSET_CREDITS.txt, HEAD_ASSET_CREDITS_v6.4.3.txt and

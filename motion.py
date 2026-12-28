@@ -4,6 +4,7 @@ import math
 import random
 import json
 from posture import Posture
+from daily import Daily
 from companion import validate_plan
 from play_world import approach_velocity
 
@@ -22,7 +23,8 @@ ENERGY_PER_MIN = {"idle":-2, "sit":1, "sleep":14, "bed":1, "wake":0,
                   "groom":-3,"stretch":-4,"yawn":-1}
 
 class Motion:
-    def __init__(self, now, rng=None):
+    def __init__(self, now, rng=None, *, daily=False):
+        self.daily = Daily(now) if daily else None
         self.rng = rng or random.Random()
         self.clip = "idle"
         self.start = now
@@ -81,6 +83,10 @@ class Motion:
     def sleeping(self):
         return self.clip in ("bed", "sleep")
 
+    @property
+    def landing(self):
+        return bool(self.daily and self.clip=="jump" and self.auto)
+
     def enter(self, name, now):
         self.posture.clear()
         self.clip, self.start, self.previous_x = name, now, 0
@@ -120,6 +126,10 @@ class Motion:
             self.hold_until = None
 
     def request(self, name, now, auto=False):
+        if self.daily and not auto:
+            if self.daily.pending:
+                self.sequence.clear()
+            self.daily.clear()
         if name not in (*NEW_ACTIONS,"walk","stretch","play","pet","feed","sleep","wake","chase","idle"):
             return False
         if (not auto and name in ("groom","yawn") and self.clip=="sit"
@@ -129,6 +139,14 @@ class Motion:
             return True
         if not auto and name in ('pet','feed'):
             self.last_interaction = now
+            if self.landing or (self.daily and self.auto and name=="pet"
+                                and self.clip in ("walk","run") and not self.chase_end):
+                # Keep root motion paired with the feet through the end of
+                # this stride or landing. The latest interaction takes priority.
+                self.sequence.clear()
+                self.user_plan = False
+                self.queued = name
+                return True
         self.first = False
         self.chase_end = 0
         self.investigating = False
@@ -147,6 +165,8 @@ class Motion:
             self.not_before = now + 75
             self.last_nap = now
             self.nap_due = now + self.rng.uniform(185,250)
+            if self.daily and auto and now-self.last_interaction>600:
+                self.nap_due = now+self.rng.uniform(360,720)
             if self.clip == "bed":
                 self.start = now - max(0, CLIPS["bed"]["len"] - (now-self.start))
                 self.clip = "undo"
@@ -170,6 +190,8 @@ class Motion:
             self.last_nap = now
             if auto:
                 self.nap_end = now + self.rng.uniform(95,135)
+                if self.daily and now-self.last_interaction>600:
+                    self.nap_end = now+self.rng.uniform(300,720)
             self.auto = auto
         elif name == "chase":
             self.chase_end = now + 8
@@ -312,7 +334,7 @@ class Motion:
         }
         return weights.get(self.emotion,{}).get(action,1.)
 
-    def choice(self, now, d, hour):
+    def choice(self, now, d, hour, room=(0,0)):
         night = hour >= 22 or hour < 6
         if now >= self.not_before and (d["energy"] < 35 or now >= self.nap_due or
                 (night and d["energy"] < 58 and now-self.last_nap > 90)):
@@ -337,6 +359,7 @@ class Motion:
         ready = [a for a in eligible if now-self.recent.get(a,-1e9)>=CADENCE[a][0]]
         if not ready:
             return "idle"
+        drives = self.daily.drives(self,d,now,room) if self.daily else {}
         def score(a):
             age=now-self.recent.get(a,self.created-30)
             lo,hi=CADENCE[a]
@@ -357,7 +380,7 @@ class Motion:
                 mood *= 1.8 if self.activity_bout == 'playful' else .65 if self.activity_bout == 'relaxed' else 1.
             if a == 'walk' and self.activity_bout == 'exploring':mood *= 1.8
             if a in ('sit','groom','yawn') and self.activity_bout == 'relaxed':mood *= 1.6
-            return max(.2,min(6,(age/hi)**2*2))*balance*mood*self.emotional_weight(a)
+            return max(.2,min(6,(age/hi)**2*2))*balance*mood*self.emotional_weight(a)*drives.get(a,1)
         overdue=[a for a in ready if now-self.recent.get(a,self.created)>CADENCE[a][1]]
         if overdue:
             return max(overdue,key=lambda a:(now-self.recent.get(a,self.created))/CADENCE[a][1])
@@ -387,8 +410,14 @@ class Motion:
         self.notice = None
         self.observe(now, None if blocked or study or d['quiet'] else cursor)
         self.update_emotion(now,d)
+        if self.daily and (blocked or study or d["quiet"] or
+                           (self.daily.pending and not self.sequence)):
+            if self.daily.pending:
+                self.sequence.clear()
+            self.daily.clear()
         if blocked:
-            self.stop_walking(now)
+            if not self.landing:
+                self.stop_walking(now)
             self.sequence.clear()
             self.user_plan=False
             if study and self.queued in (*TRAVEL,"chase","play"):
@@ -396,13 +425,13 @@ class Motion:
         if self.nap_end and now >= self.nap_end:
             auto_wake=self.auto
             self.request("wake", now, auto=True)
-            if auto_wake and not blocked:
+            if auto_wake and not blocked and not self.daily:
                 self.sequence=self.wake_sequence(d)
         if self.investigating and (cursor is None or study or d['quiet'] or not d['roam'] or not d.get('tracking', True) or d['energy'] < 45 or (cursor is not None and math.hypot(*cursor) <= 55)):
             self.stop_walking(now)
         if self.chase_end and now >= self.chase_end:
             self.stop_walking(now)
-        if self.clip in TRAVEL and not (d["roam"] or self.chase_end or self.manual):
+        if self.clip in TRAVEL and not (d["roam"] or self.chase_end or self.manual or self.landing):
             self.stop_walking(now)
 
         # During a seated hold, use frames from the already-approved sitting
@@ -436,6 +465,8 @@ class Motion:
                         self.decide=now+.8
                     if finished=='walk' and was_auto and not blocked and not study and not d['quiet']:
                         self.exploration_pause(now,d)
+                    if self.daily and was_auto and not blocked and not study:
+                        self.daily.finish(self,now,d,room,finished,CADENCE)
 
         if not blocked and self.chase_end and cursor is not None:
             cx,cy=cursor
@@ -459,10 +490,13 @@ class Motion:
                 if self.clip=="sit":
                     self.hold_until=now+90
             elif not blocked and not d["quiet"]:
+                linked = bool(self.daily and self.daily.pending and self.sequence)
                 if self.first and d["roam"] and d["energy"]>=35:
                     act="walk"
                 elif self.sequence:
                     act=self.sequence.pop(0)
+                    if linked:
+                        act=self.daily.take(self,act,now,d,room)
                     if not self.user_plan and ((act in TRAVEL and not d['roam']) or (act in (*TRAVEL,'play') and d['energy']<35)):
                         act='idle'
                 elif self.user_plan:
@@ -476,15 +510,24 @@ class Motion:
                     self.investigate_due = now + self.rng.uniform(90,150)
                     act='idle'
                 else:
-                    act=self.choice(now,d,hour)
+                    if self.daily:
+                        self.daily.clear()
+                    act=self.choice(now,d,hour,room)
+                if (self.daily and act=="sleep" and not self.user_plan
+                        and not (linked and now-self.recent.get("walk",-1e9)<12)
+                        and self.daily.seek(self,d,room,CLIPS["walk"]["x"][-1])):
+                    act="walk"
                 self.first=False
                 if act=="hungry":
                     self.notice="A little snack?"
                     self.decide=now+5
                 elif act=="idle":
-                    self.decide=now+5
+                    self.decide=now+(.6 if linked else 5)
                 else:
-                    if act in TRAVEL:
+                    if act=="walk" and self.daily and self.daily.heading:
+                        self.direction=self.daily.heading
+                        self.daily.heading=None
+                    elif act in TRAVEL and not linked:
                         self.direction=self.preferred_direction(d,room) if act=='walk' else self.rng.choice([-1,1])
                         if room[int(self.direction>0)]<278:
                             self.direction=1 if room[1]>room[0] else -1
@@ -493,7 +536,7 @@ class Motion:
                     self.request(act,now,auto=True)
                     if self.user_plan and self.sequence and self.clip=="sit":
                         self.hold_until=now+10
-                    if not self.user_plan:self.story(act,now,d)
+                    if not self.user_plan and not self.daily:self.story(act,now,d)
 
         key="bed" if self.clip=="undo" else self.clip
         spec=CLIPS[key]

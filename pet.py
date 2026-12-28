@@ -13,7 +13,7 @@ from companion import normalize, parse_plan, validate_plan, suggested_plan, Atte
 import os
 import queue
 from functools import lru_cache
-from motion import Motion, ART, W, H as SPRITE_HEIGHT, CLIPS
+from motion import Motion, ART, W, H as SPRITE_HEIGHT, CLIPS, CADENCE
 from gaze import Gaze, patch_info, display_clip, display_frame, mirrored_box
 from head_bridge import HeadBridge, HEAD_ART, PATCHES as HEAD_PATCHES
 from support import session, interpreter
@@ -21,7 +21,7 @@ from desktop_world import World, Win32Windows, IconPerch, FOOT, HALF, MAX_SIDE
 from desktop_icons import IconReader
 from icon_explore import IconTrip, plan as plan_icon_trip
 from connected import ConnectedTrip
-from playful import Play
+from playful import Play, interests
 from exploration import ExplorationMap
 from intelligent_explore import Journey, remember, choose_window_climb
 from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
@@ -60,7 +60,7 @@ class Pet:
         self.x0, self.y0, self.x1, self.y1 = self.work_area()
         self.x = float(max(self.x0, self.x1-W-36))
         self.y = float(max(self.y0, self.y1-H))
-        self.motion=Motion(time.monotonic())
+        self.motion=Motion(time.monotonic(),daily=True)
         self.lifelike=LifelikePlayer(time.monotonic())
         self.live=LivePlayer(time.monotonic())
         self.playful=Play(time.monotonic())
@@ -632,7 +632,8 @@ class Pet:
         self.stop_toy()
         self.route=None
         now=time.monotonic()
-        self.motion.stop_walking(now)
+        if not self.motion.landing:
+            self.motion.stop_walking(now)
         self.interaction_id+=1
         self.motion.sequence.clear()
         self.motion.user_plan=False
@@ -782,7 +783,7 @@ class Pet:
         self.canvas.itemconfigure(self.eye_sprite,state="hidden")
         self.eye_photo=None
         self.last_stamp=None
-        self.motion=Motion(now)
+        self.motion=Motion(now,daily=True)
         self.head=HeadBridge()
         if self.world and self.world.flight:
             self.world.snap_ground();self.air_action=None;self.air_started=None;self.air_kind=None
@@ -1315,8 +1316,10 @@ class Pet:
                     player.auto_reacted=player.request_redirect(now,"observe",automatic=True)
             if scene.play in ("probe","investigate") and self.playful.target:
                 target=self.playful.target
-                if target.cover and target.cover not in self.windows.rects and not player.auto_reacted:
+                if not player.auto_reacted and target not in interests(self.world,self.windows.rects):
                     player.auto_reacted=player.request_redirect(now,"observe",automatic=True)
+            if scene.play and d["energy"]<35 and not player.auto_reacted:
+                player.auto_reacted=player.request_redirect(now,"observe",automatic=True)
             player.consider(now,d,pointer if scene.play not in ("probe","investigate") else None)
             frame=player.step(now,lo,hi,self.interaction_id)
             if frame is None:
@@ -1338,6 +1341,9 @@ class Pet:
             if frame.done and not frame.ambient:
                 self.motion.enter("idle",now)
                 d["energy"]=max(0,d["energy"]-(2 if frame.mood=="relaxed" else 5))
+                if self.motion.daily:
+                    source = scene.play or ("play" if frame.mood=="playful" else "investigate")
+                    self.motion.daily.finish(self.motion,now,d,(self.x-lo,hi-self.x),source,CADENCE)
             self.bound(stamp);self.position()
             return LIVE_POLL
         except Exception:
@@ -1758,11 +1764,21 @@ class Pet:
         w=self.world
         if w is None or self.drag is not None:return None
         had_flight=w.flight is not None
-        w.sync(self.work(),self.desktop_platforms(now,force=bool(w.support and w.support.id>0 and now-self.windows.last>=.16)),now)
+        # Sleeping on the taskbar needs no window or icon queries. Keep normal
+        # monitoring on raised supports and refresh before the first wake step.
+        resting = (self.motion.clip=="sleep" and not w.flight and w.support==w.ground
+                   and not self.route and now-self.motion.start>8)
+        if not resting or now>=getattr(self,"rest_scan",0):
+            w.sync(self.work(),self.desktop_platforms(now,force=bool(w.support and w.support.id>0 and now-self.windows.last>=.16)),now)
+            self.rest_scan=now+4
         if isinstance(w.support,IconPerch) and not isinstance(self.route,IconTrip) and not self.climb_active():
             # Never let normal roam/idle animations balance on a tiny perch.
             w.drop(now,w.x,w.y)
         if w.flight and not had_flight:
+            if self.motion.daily:
+                self.motion.daily.clear()
+                if not self.motion.user_plan:
+                    self.motion.sequence.clear()
             if isinstance(self.route,ConnectedTrip):self.route=None
             self.stop_toy(now)
             if not isinstance(self.route,Journey):self.route=None

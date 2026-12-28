@@ -15,11 +15,12 @@ from desktop_world import FOOT, HALF, WindowRect, surfaces_from_rects
 from icon_explore import IconTrip
 from connected import ConnectedTrip
 from playful import Play, SCENARIOS
+from daily import SCENES, simulate
 from motion import CLIPS, Motion
 from pet import JUMP_CONTACT, Pet
 
 
-TITLE = "Cute Kitten | Developer Testing Mode (Stage 19)"
+TITLE = "Cute Kitten | Developer Testing Mode (Stage 20)"
 CONNECTED = ("Connected Adventure", "Moving obstacle", "Interrupted climb", "Lost landing")
 TOWER = WindowRect(3, 410, 350, 790, 648)
 WALL = WindowRect(4, 410, 338, 790, 648)
@@ -155,7 +156,7 @@ class DeveloperPreview(Pet):
 
     def create_canvas(self):
         self.root.title(TITLE)
-        content = ttk.Frame(self.root, padding=12)
+        content = ttk.Frame(self.root, padding=(12,6))
         content.pack()
         header = ttk.Frame(content)
         header.pack(fill="x")
@@ -165,7 +166,7 @@ class DeveloperPreview(Pet):
                   font=("Segoe UI", 16, "bold")).pack(side="left")
 
         metrics = ttk.Frame(content)
-        metrics.pack(fill="x", pady=(8, 10))
+        metrics.pack(fill="x", pady=(3, 4))
         self.fps_label = ttk.Label(metrics, width=18, text="FPS  …")
         self.cpu_label = ttk.Label(metrics, width=22, text="Preview CPU  …")
         self.ram_label = ttk.Label(metrics, width=23, text="Preview RAM  …")
@@ -199,7 +200,7 @@ class DeveloperPreview(Pet):
         canvas.create_line(0, floor, width, floor, fill="#526a83", width=2)
 
         controls = ttk.Frame(content)
-        controls.pack(fill="x", pady=(10, 5))
+        controls.pack(fill="x", pady=(4, 2))
         for index, (label, test) in enumerate((
             ("Walk", "walk"), ("Run", "run"), ("Climb", "climb"), ("Jump", "jump"),
             ("Drop & Land", "land"), ("Explore", "explore"),
@@ -219,6 +220,11 @@ class DeveloperPreview(Pet):
         play.pack(fill="x", pady=3)
         for key, label in SCENARIOS.items():
             ttk.Button(play, text=label, command=lambda key=key: self.start_test(key)
+                       ).pack(side="left", expand=True, fill="x", padx=2)
+        routines = ttk.Frame(content)
+        routines.pack(fill="x")
+        for key, label in SCENES.items():
+            ttk.Button(routines, text=label, command=lambda key=key: self.start_test(key)
                        ).pack(side="left", expand=True, fill="x", padx=2)
         self.scenario_label = ttk.Label(content, wraplength=width)
         self.scenario_label.pack(fill="x")
@@ -248,6 +254,8 @@ class DeveloperPreview(Pet):
         if (x, y) == (-1, -1):
             return x, y
         x, y = x - self.canvas.winfo_rootx(), y - self.canvas.winfo_rooty()
+        if self.scenario == "cycle":
+            return 455,597
         if self.scenario == "hunt" and not (0 <= x <= WORK[2] and 0 <= y <= WORK[3]):
             return 455, 597
         return x, y
@@ -290,7 +298,9 @@ class DeveloperPreview(Pet):
         self.summit = None
         self.changed = False
         connected = test in CONNECTED
-        self.motion = Motion(now, random.Random(18) if connected else None)
+        self.simulation = None
+        self.motion = Motion(now, random.Random(18) if connected else
+                             random.Random(20) if test in SCENES else None, daily=test in SCENES)
         if connected:
             self.state.data["explore_visits"] = [0]*9
             self.state.data["temperament"] = 100
@@ -327,6 +337,50 @@ class DeveloperPreview(Pet):
             self.icon_due = now
         self.x, self.y = w.x - HALF, w.y - FOOT
 
+        if test in SCENES:
+            self.scenario_label.configure(text={
+                "rise":"Waking from a nap. Watch the first choice after standing.",
+                "cycle":"Stalk the practice dot, pounce, then settle.",
+                "unwind":"Investigate the edge near nap time, then rest.",
+                "interrupt":"A petting request interrupts a seated hold after four seconds.",
+                "daily":"Free choice with desktop exploration and live play enabled.",
+                "long":"Accelerated scheduler simulation. The kitten rests in real time."
+            }[test])
+            self.canvas.itemconfigure("ledge",state="hidden")
+            self.windows.rects = (TOWER,) if test in ("daily","unwind") else ()
+            self.icons.raw = MOUNT_STONES if test=="daily" else ()
+            self.draw_fixture()
+            w.x = 240 if test=="cycle" else 280
+            w.snap_ground()
+            self.x = w.x-HALF
+            self.state.data.update(live_rig=test in ("cycle","daily","unwind"),
+                                   desktop_explore=test=="daily",icon_explore=test=="daily",
+                                   edge_climb=test=="daily",affection=78,temperament=100)
+            self.live.due, self.live.idle_due = now+45, now+30
+            if test in ("rise","long"):
+                self.motion.enter("sleep",now)
+                self.motion.auto = True
+                self.motion.nap_end = now+(1.5 if test=="rise" else 120)
+                if test=="long":
+                    self.simulation = simulate()
+                    self.root.after(10,self.sim_batch,self.simulation)
+            elif test=="interrupt":
+                self.motion.request("sit",now,auto=True)
+                self.interrupt_at = now+4
+            elif test=="daily":
+                w.next_explore = now+15
+                self.playful.due = now+1
+            else:
+                self.playful.request = "hunt" if test=="cycle" else "investigate"
+                self.playful.due = now+.45
+                self.motion.decide = now+3
+                if test=="cycle":
+                    self.canvas.create_oval(449,591,461,603,fill="#bf5c36",outline="",tags="fixture")
+                else:
+                    self.state.data["energy"] = 44
+                    self.motion.nap_due = now+1
+            self.prompt()
+            return
         if test in SCENARIOS:
             self.playful.request = None if test=="auto" else test
             # Render the starting stance before reserving the asynchronous rig.
@@ -379,6 +433,15 @@ class DeveloperPreview(Pet):
         elif test == "rig":
             self.live.demo = self.rig_requested = self.state.data["live_rig"] = True
         self.prompt()
+
+    def sim_batch(self, simulation):
+        if simulation is not self.simulation or self.closed:
+            return
+        seconds, counts = next(simulation)
+        self.scenario_label.configure(text=f"Simulated {seconds/3600:.2f} / 24 h    "
+            f"{sum(counts.values())} clip starts    {counts['sleep']} naps    {len(counts)} different clips")
+        if seconds < 86400:
+            self.root.after(5,self.sim_batch,simulation)
 
     def desktop_platforms(self, now, force=False):
         if self.scenario in ("investigate","probe"):
@@ -460,6 +523,9 @@ class DeveloperPreview(Pet):
 
     def step(self):
         now = time.monotonic()
+        if self.scenario=="interrupt" and not self.changed and now>=self.interrupt_at:
+            self.changed = True
+            self.perform("pet")
         if self.scenario in SCENARIOS:
             self.live.due = self.live.idle_due = math.inf
             if self.playful.last:
@@ -472,7 +538,7 @@ class DeveloperPreview(Pet):
             self.motion.decide = now + 2
         ascending = self.climb.active and self.climb.active.style == "ledge"
         if (not self.state.data["desktop_explore"] and self.motion.clip == "idle"
-                and not self.motion.sequence and self.scenario!="auto"):
+                and not self.motion.sequence and self.scenario!="auto" and self.scenario not in SCENES):
             # The regular scheduler remains active for the exploration test.
             self.motion.decide = now + 7
         super().step()
