@@ -603,7 +603,8 @@ class Pet:
         d[key]=not d[key]
         if (key=="quiet" and d[key]) or (key=="roam" and not d[key]):
             self.stop_toy()
-            self.motion.stop_walking(time.monotonic())
+            if not self.motion.landing:
+                self.motion.stop_walking(time.monotonic())
         if key=="topmost":
             self.root.attributes("-topmost",d[key])
             if self.toy_window:self.toy_window.attributes("-topmost",d[key])
@@ -910,66 +911,22 @@ class Pet:
         return None
 
     def update_controls(self):
-        if self.controls is None or not self.controls.winfo_exists():
-            return
-        d=self.state.data
-        status="Playing with ball" if self.toy else ("Live skeletal routine" if self.live.active else "Lifelike routine" if self.lifelike.active else self.motion.clip.title())
-        if self.focus_end:
-            status+="  /  Focus on"
-        elif self.break_end:
-            status+="  /  Break"
-        elif d["quiet"]:
-            status+="  /  Quiet mode"
-        elif not d["roam"]:
-            status+="  /  Roaming off"
-        elif self.motion.sleeping:
-            status+="  /  Resting"
-        else:
-            status+="  /  Roaming on"
-        self.readout.configure(text=status)
-        if self.focus_end:
-            status="Resume roaming cancels the focus timer."
-        elif d["quiet"] or not d["roam"]:
-            status="Press Resume roaming for automatic walks."
-        elif self.motion.sleeping:
-            status="Press Wake to get up, or Resume roaming to walk now."
-        else:
-            status="Type walk, play or feed in Talk. Double-click the kitten to reopen this window."
-        self.info.configure(text=self.problem or status)
+        if self.controls is not None and self.controls.winfo_exists() and self.controls.winfo_viewable():
+            self.dashboard.refresh()
 
     def show_controls(self,event=None):
         self.drag=None
         self.dragged=False
-        if self.controls is not None and self.controls.winfo_exists():
+        if self.controls is None or not self.controls.winfo_exists():
+            from controls import Controls
+            self.controls=tk.Toplevel(self.root)
+            self.controls.title(PET_NAME)
+            self.controls.geometry("+50+60")
+            self.dashboard=Controls(self,self.controls)
+        else:
+            self.dashboard.open("Home")
             self.controls.deiconify()
-            self.controls.lift()
-            self.update_controls()
-            return
-        self.controls=p=tk.Toplevel(self.root)
-        p.title(PET_NAME)
-        p.resizable(False,False)
-        p.configure(bg="#17253c")
-        p.protocol("WM_DELETE_WINDOW",p.withdraw)
-        p.geometry("+50+60")
-        tk.Label(p,text=PET_NAME,font=("Segoe UI",16,"bold"),bg="#17253c",
-                 fg="#f3f8ff").pack(anchor="w",padx=16,pady=(12,0))
-        self.readout=tk.Label(p,bg="#17253c",fg="#afdeff",font=("Segoe UI",10))
-        self.readout.pack(anchor="w",padx=16,pady=(0,8))
-        body=tk.Frame(p,bg="#17253c")
-        body.pack(padx=12)
-        for i,(label,action) in enumerate([
-             ("Walk","walk"),("Feed","feed"),("Play","play"),
-             ("Pet","pet"),("Stretch","stretch"),("Chase","chase"),
-             ("Sleep","sleep"),("Wake","wake"),("Talk",self.open_chat),
-             ("Run","run"),("Jump","jump"),("Sit","sit"),
-             ("Groom","groom"),("Yawn","yawn"),("Surprise me","surprise me"),("Study 25 min","study 25"),("Break","break"),
-             ("Resume roaming",self.resume),("Hide",p.withdraw),("Exit",self.close)]):
-            cb=action if callable(action) else lambda a=action:self.command(a)
-            ttk.Button(body,text=label,command=cb,width=16).grid(row=i//3,column=i%3,padx=3,pady=3,ipady=3)
-        self.info=tk.Label(p,bg="#17253c",fg="#e2ebff",justify="left",wraplength=330)
-        self.info.pack(padx=16,pady=(8,14),anchor="w")
-        self.update_controls()
-
+        self.controls.lift()
 
     def reset(self):
         if self.ai_busy:
@@ -1400,7 +1357,9 @@ class Pet:
             self.last_stamp=None
             return None
 
-    @lru_cache(maxsize=30)
+    # Fit a full idle loop. A smaller LRU evicts each PNG just before
+    # its next use and forces the UI thread to decode every frame again.
+    @lru_cache(maxsize=CLIPS["idle"]["n"])
     def image(self,name,index,direction):
         path=HEAD_ART/f"{index}.png" if name=="head643" else ART/name/f"{index}.png"
         im=self.coat_photo(path)
@@ -1973,7 +1932,8 @@ class Pet:
         if now>=self.status_at:
             self.refresh_status()
             self.update_controls()
-            self.status_at=now+.5
+            self.status_at=now+(2 if self.motion.sleeping and not self.panel and
+                                (self.controls is None or not self.controls.winfo_viewable()) else .5)
         if self.timer is None and not self.closed:
             self.timer=self.root.after(max(5,math.ceil((now+delay-time.monotonic())*1000)),self.tick)
 

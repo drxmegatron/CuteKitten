@@ -1,5 +1,6 @@
 """Offline animation and activity scheduler. Time is monotonic seconds."""
 from pathlib import Path
+from bisect import bisect_right
 import math
 import random
 import json
@@ -40,6 +41,7 @@ class Motion:
         self.manual = False
         self.chase_end = 0
         self.chase_vx=self.chase_vy=0.
+        self.chase_distance=0.
         self.nap_end = None
         self.queued = None
         self.previous_x = 0
@@ -429,7 +431,7 @@ class Motion:
                 self.sequence=self.wake_sequence(d)
         if self.investigating and (cursor is None or study or d['quiet'] or not d['roam'] or not d.get('tracking', True) or d['energy'] < 45 or (cursor is not None and math.hypot(*cursor) <= 55)):
             self.stop_walking(now)
-        if self.chase_end and now >= self.chase_end:
+        if self.chase_end and (now >= self.chase_end or cursor is None):
             self.stop_walking(now)
         if self.clip in TRAVEL and not (d["roam"] or self.chase_end or self.manual or self.landing):
             self.stop_walking(now)
@@ -447,7 +449,7 @@ class Motion:
                 self.enter("idle",now)
                 if action and not (blocked and action in (*TRAVEL,"chase")):
                     self.request(action,now,auto=bool(self.sequence or self.user_plan or self.auto))
-        elif self.clip not in ("idle","sleep") and not held:
+        elif self.clip not in ("idle","sleep") and not held and not (self.chase_end and self.clip=="walk"):
             key="bed" if self.clip=="undo" else self.clip
             if now-self.start>=CLIPS[key]["len"]:
                 if self.clip=="bed":
@@ -471,15 +473,23 @@ class Motion:
         if not blocked and self.chase_end and cursor is not None:
             cx,cy=cursor
             distance=math.hypot(cx,cy)
-            if distance>42:
+            if distance>42 or math.hypot(self.chase_vx,self.chase_vy)>1:
                 if self.clip!="walk":
                     self.enter("walk",now)
-                if abs(cx)>8:
-                    self.direction=1 if cx>0 else -1
-                speed=min(65. if self.investigating else 108.,math.sqrt(2*300*max(0,distance-42)))
-                self.chase_vx=approach_velocity(self.chase_vx,cx/distance*speed,dt)
-                self.chase_vy=approach_velocity(self.chase_vy,cy/distance*speed,dt)
+                    self.chase_distance=0.
+                # Brake before mirroring. A cursor crossing behind the kitten
+                # should never make the feet travel backwards under the body.
+                speed=min(65. if self.investigating else 90.,math.sqrt(2*300*max(0,distance-42)))
+                desired=cx/max(1,distance)*speed
+                if desired*self.chase_vx<0:
+                    desired=0.
+                self.chase_vx=approach_velocity(self.chase_vx,desired,dt)
+                self.chase_vy=approach_velocity(self.chase_vy,cy/max(1,distance)*speed,dt)
+                if abs(self.chase_vx)>1 and self.chase_vx*self.direction<0:
+                    self.direction*=-1
+                    self.chase_distance=0.
                 dx,dy=self.chase_vx*dt,self.chase_vy*dt
+                self.chase_distance+=math.hypot(dx,dy)
             elif self.clip=="walk":
                 self.chase_vx=self.chase_vy=0.
                 self.enter("idle",now)
@@ -565,10 +575,20 @@ class Motion:
             if detail:
                 delay=detail[2]
                 if detail[0]=="sleep":frame=detail[1]
+        if key=="walk" and self.chase_end:
+            # Invert the authored displacement curve. Frames 20..116 span
+            # three complete constant-speed strides between the two ramps.
+            curve=spec["x"]
+            progress=self.chase_distance
+            if progress>=curve[116]:
+                progress=curve[20]+(progress-curve[20])%(curve[116]-curve[20])
+            frame=max(0,bisect_right(curve,progress)-1)
+            delay=1/spec["fps"]
         self.last_frame=frame
         if key in TRAVEL and not self.chase_end:
             if key!="walk" and self.travel_scale is None:
-                if room[int(self.direction>0)]<room[int(self.direction<0)]:
+                if (room[int(self.direction>0)]<spec["x"][-1]+2 and
+                        room[int(self.direction>0)]<room[int(self.direction<0)]):
                     self.direction*=-1
                 self.travel_scale=min(1.,max(0.,room[int(self.direction>0)]-2)/max(1.,spec["x"][-1]))
             fraction=max(0.,min(1.,elapsed*spec["fps"]-frame))

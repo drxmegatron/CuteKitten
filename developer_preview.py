@@ -20,7 +20,7 @@ from motion import CLIPS, Motion
 from pet import JUMP_CONTACT, Pet
 
 
-TITLE = "Cute Kitten | Developer Testing Mode (Stage 20)"
+TITLE = "Cute Kitten | Developer Testing Mode (Stage 21)"
 CONNECTED = ("Connected Adventure", "Moving obstacle", "Interrupted climb", "Lost landing")
 TOWER = WindowRect(3, 410, 350, 790, 648)
 WALL = WindowRect(4, 410, 338, 790, 648)

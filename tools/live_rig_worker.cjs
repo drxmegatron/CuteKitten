@@ -6,7 +6,7 @@ const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=P
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const {MotionDirector,TARGETS,MAX_TRAVEL}=require('./motion_director.cjs');
 const {draw}=require('./full.js');
-const {applyExpression}=require('./body_expression.cjs');
+const {sceneExpression}=require('./body_expression.cjs');
 const W=304,H=240,S=.58;
 const MOODS=new Set(['curious','playful','relaxed']);
 function validRequest(r){
@@ -32,7 +32,7 @@ async function createRenderer(){
    current=new MotionDirector(r.seed,r.mood,r.limit??MAX_TRAVEL,!!r.ambient,r.play);
   if(r.limit!==undefined&&r.limit!==current.limit)throw new RangeError('changed reserved travel');
   const decision=r.redirect===undefined?null:current.redirect(r.redirect,r.t,r.id);
-  const t=Math.min(r.t,current.duration),base=current.sample(t),p=r.expressions?applyExpression(base,r.seed,r.mood,t,r.attention??null):base;
+  const t=Math.min(r.t,current.duration),base=current.sample(t),p=r.expressions?sceneExpression(base,r.seed,r.mood,t,r.attention??null,current.duration):base;
   if(r.look && p.segment.kind==='action' && ['observe','stalk'].includes(p.segment.name)){
    const edge=Math.min(1,(t-p.segment.start)/.35,(p.segment.endTime-t)/.35);
    const tilt=r.look*edge*edge*(3-2*edge);

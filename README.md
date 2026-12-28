@@ -39,6 +39,17 @@ The old optional Import_Assets.cmd is still available for existing installations
 
 ## Controls and compatibility
 
+Double-click the kitten or press F2 with the pet focused. The panel shows
+Pet, Feed, Play, Talk, Sleep or Wake, and Explore. Select Autonomous to
+resume roaming, Study to use the saved timer, or Quiet for quiet time.
+Enable desktop awareness in Settings → Movement and exploration before
+exploring windows. Icon discovery remains optional.
+
+Settings also contains appearance, local AI and voice, manual actions,
+performance options, Developer Testing Mode and Exit. Standard and Large
+adjust panel controls for this session. The kitten retains its original
+pixel dimensions. Escape goes back or hides the panel.
+
 Right-click for commands, colours, talk, games and study mode. See README.txt,
 README_v7.2_reference.txt and TOP_EDGE_FIX_README.txt for details.
 Saved memory stays in `%LOCALAPPDATA%\MiniMegatron\memory.json`, outside Git.

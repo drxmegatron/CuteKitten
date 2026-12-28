@@ -126,4 +126,19 @@ function applyExpression(p,seed,mood,t,attention=null){
  }
  return {...p,m,chains,expression:{...c,breath:breathValue,ribExpansion:m.rigBody.ribExpansion??0,bellyExpansion:m.rigBody.bellyExpansion??0,gate,tailGain,weightScale}};
 }
-module.exports={channels,tailWave,respiration,weightShift,applyExpression};
+// Keep a small part of the travelling wave and rib motion running through
+// planted bridges. Only the outer scene boundaries return to the idle PNG.
+function sceneExpression(base,seed,mood,t,attention,duration){
+ const p=applyExpression(base,seed,mood,t,attention);
+ if(base.segment.ambient || t<=0 || t>=duration)return p;
+ const envelope=smoother(t/.42)*smoother((duration-t)/.42);
+ const c=p.expression??channels(seed,mood,t,attention);
+ const body={...p.m.rigBody};
+ const carry=.12*envelope*(1-(p.expression?.gate??0));
+ for(const key of ['tailBase','tailTip','tailLift'])body[key]=(body[key]??0)+carry*c[key];
+ const air=respiration(seed,mood,t);
+ const gain=.18*envelope*(base.segment.name==='observe'?1-(p.expression?.gate??0):1);
+ for(const key of ['ribExpansion','bellyExpansion'])body[key]=(body[key]??0)+gain*air[key];
+ return {...p,m:{...p.m,rigBody:body}};
+}
+module.exports={channels,tailWave,respiration,weightShift,applyExpression,sceneExpression};
