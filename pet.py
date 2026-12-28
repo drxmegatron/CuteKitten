@@ -52,6 +52,7 @@ class Pet:
         self.root = root
         self.state = state if state is not None else PetState()
         self.coats=CoatPack()
+        self.groom_pack=None
         if self.state.data["coat"]!="silver":
             try:self.coats.ensure()
             except Exception:self.state.data["coat"]="silver"
@@ -1377,6 +1378,14 @@ class Pet:
     def image(self,name,index,direction):
         path=HEAD_ART/f"{index}.png" if name=="head643" else ART/name/f"{index}.png"
         im=self.coat_photo(path)
+        if name=="groom" or name.endswith(("_groom","_wash")):
+            import zipfile
+            if self.groom_pack is None:
+                self.groom_pack=zipfile.ZipFile(COAT_ROOT/"groom.zip")
+            key=f"{self.state.data.get('coat','silver')}-{name}-{index}.png"
+            if key in self.groom_pack.NameToInfo:
+                patch=tk.PhotoImage(master=self.root,data=self.groom_pack.read(key),format="png")
+                self.root.tk.call(str(im),"copy",str(patch),"-to",136,124,"-compositingrule","set")
         if direction>0:
             return im
         out=tk.PhotoImage(master=self.root)
@@ -1960,6 +1969,7 @@ class Pet:
         self.icons.clear()
         self.cancel_climb(time.monotonic())
         self.coats.close()
+        if self.groom_pack is not None:self.groom_pack.close()
         self.lifelike.pack.close()
         self.live.cancel(time.monotonic())
         self.stop_toy(reset_motion=False)

@@ -466,13 +466,13 @@ function cat(sheet,m){
  // During a face wash the connected foreleg passes in front of the cheek.
  if(m.foregroundPaw){
   const l=paths[2],{ax,ay,ex,ey,fx,fy,wx,wy}=l;
-  const elbow=[ex,ey+3],wrist=[mix(wx,fx,.6),mix(wy,fy,.50)];
-  // Continuous, rounded foreleg, using the same rig joint positions;
-  // paint the outline then its fur and the connected white paw.
-  const arm='M'+[ax-4,ay-5]+' Q'+[ax-13,ey-4]+' '+elbow
-   +' Q'+[ex+9,ey+2]+' '+wrist+' L'+[fx,fy];
-  path(arm,null,ink,30);path(arm,null,lin(ax-12,ay-8,fx+8,fy,'#b4c7e4','#c9d7ed','#e8edf7'),26);
-  const tip='M'+wrist+' L'+[fx,fy];
+  const root=[mix(ax,ex,.27),mix(ay,ey,.27)];
+  const arm='M'+root+' L'+[ex,ey]+' L'+[wx,wy];
+  const upper='M'+root+' L'+[ex,ey];
+  path(upper,null,lin(ax,ay,ex,ey,ink+'00',ink,ink),30);
+  path('M'+[ex,ey]+' L'+[wx,wy],null,ink,30);
+  path(arm,null,lin(ax-12,ay-8,fx+8,fy,'#b4c7e4','#c9d7ed','#e8edf7'),26);
+  const tip='M'+[wx,wy]+' L'+[fx,fy];
   path(tip,null,lin(0,fy-9,0,fy+14,'#fff','#e4e7f2'),24);
   path(l.pawD,lin(0,fy-15,0,fy+10,'#ffffff','#e1e4ee'),ink,1.7);
   toes(l);
@@ -577,6 +577,21 @@ function sitPose(m,f,v){
  }
  return m
 }
+// Solve the planted pose once per breath, then flex in joint space.
+function groomArm(m,l,lick,view,wash){
+ if(!l)return;
+ const ax=55,ay=m.sy,dx=34-ax,dy=-26-ay;
+ const base=Math.atan2(dy,dx),d=Math.hypot(dx,dy);
+ const upper=base+Math.acos(clamp((d*d+39*39-44*44)/(78*d)));
+ const lower=base-Math.acos(clamp((d*d+44*44-39*39)/(88*d)));
+ const sweep=wash?.31*(lick-.5*l):0;
+ const a=mix(upper,2.29-1.34*view-(wash?.36:.14*view)+.95*view*(1-view),l)+sweep;
+ const b=mix(lower,-1.40+.80*view-(wash?.32:0),l)+.09*lick+sweep;
+ const c=mix(Math.atan2(17,5),-1.55+.86*view,l)-.17*lick;
+ const ex=ax+39*cos(a),ey=ay+39*sin(a),wx=ex+44*cos(b),wy=ey+44*sin(b);
+ limb(m,8,wx+Math.hypot(5,17)*cos(c),wy+Math.hypot(5,17)*sin(c),-.62*l,ex,ey,wx,wy);
+ m.raisePaw=l;m.foregroundPaw=true;
+}
 function newPose(name,t,len){
  const v=t/len,m=still(pose(0)),P=(a,b,c,d)=>pulse(v,a,b,c,d);
  m.a=.4*sin(T*v);m.shut=P(.13,.15,.164,.19);
@@ -613,8 +628,7 @@ function newPose(name,t,len){
    const lift=P(.19,.31,.68,.79),lick=lift*(.5+.5*cos(T*5*(v-.32)));
    m.x+=10*lift;m.y+=19*lift+10*lick;m.r+=.57*lift+.07*lick;m.shut=max(m.shut,.88*lick);
    m.tongue=lick;
-   const x=mix(48-9*f,132, lift),y=mix(-9,-90+7*lick,lift);
-   limb(m,8,x,y,-.78*lift,mix(42,51,lift),mix(-64,-55,lift),mix(x-5,105,lift),mix(y-17,-79,lift));
+   groomArm(m,lift,lick,1,false);
   }
   if(name==='yawn'){
    const q=P(.28,.43,.56,.71);
@@ -647,20 +661,13 @@ function seatedDetail(view,action,t,len){
   const l=P(.06,.23,.73,.94),wave=.5+.5*cos(T*4.2*(v-.26));
   const lick=l*wave;
   const profile=view==='sit',wash=action==='wash';
-  // Lift from the existing near shoulder. The wrist and elbow flex,
-  // rather than independently floating a paw sprite.
-  const bx=39,by=-9;
-  const tx=profile?(wash?104:139):(wash?84:63),
-        ty=wash?-151:-132;
-  const fx=mix(bx,tx+((wash?8:2)*sin(T*3.2*v)),l),
-        fy=mix(by,ty+(wash?16:6)*wave,l);
-  limb(m,8,fx,fy,-.62*l,mix(42,profile?48:23,l),mix(-64,-62,l),mix(fx-5,fx-15,l),mix(fy-17,fy+21,l));
+  groomArm(m,l,lick,profile?1:m.view,wash);
   m.r+=(profile?.40:.16)*l+.09*lick;
   m.y+= (wash?3:21)*l+5*lick;
   m.x+= (profile?5:-2)*l;
   m.shut=max(m.shut,(wash?.94:.7)*lick);
   if(!wash)m.tongue=lick*.76;
-  m.raisePaw=l; if(l>.22)m.foregroundPaw=true;
+
  }
  return [m,0];
 }
