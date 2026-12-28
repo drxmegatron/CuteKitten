@@ -50,8 +50,8 @@ function replan(sequence,target,requestedAt,limit=MAX_TRAVEL){
  return null;
 }
 class MotionDirector{
- constructor(seed,mood,limit=MAX_TRAVEL,ambient=false){
-  this.seed=seed;this.mood=mood;this.limit=limit;this.ambient=ambient;this.sequence=buildSequence({seed,mood});this.revision=0;
+ constructor(seed,mood,limit=MAX_TRAVEL,ambient=false,play=null){
+  this.seed=seed;this.mood=mood;this.limit=limit;this.ambient=ambient;this.sequence=buildSequence({seed,mood,play});this.revision=0;
   if(ambient){
    if(limit!==0)throw new RangeError('ambient pose must reserve zero travel');
    this.ambientDuration=3+(seed%601)/1000;

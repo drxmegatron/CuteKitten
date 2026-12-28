@@ -21,6 +21,7 @@ from desktop_world import World, Win32Windows, IconPerch, FOOT, HALF, MAX_SIDE
 from desktop_icons import IconReader
 from icon_explore import IconTrip, plan as plan_icon_trip
 from connected import ConnectedTrip
+from playful import Play
 from exploration import ExplorationMap
 from intelligent_explore import Journey, remember, choose_window_climb
 from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
@@ -62,6 +63,7 @@ class Pet:
         self.motion=Motion(time.monotonic())
         self.lifelike=LifelikePlayer(time.monotonic())
         self.live=LivePlayer(time.monotonic())
+        self.playful=Play(time.monotonic())
         self.climb=EdgeClimber(time.monotonic())
         self.windows=self.window_source()
         self.icons=self.icon_source()
@@ -1218,6 +1220,60 @@ class Pet:
         if cmd=="live idle":return "Expressive idle queued for a safe standing moment."
         return "Live routine queued for a safe idle moment." if cmd=="live demo" else "Live skeletal motion on."
 
+    def hunt_passthrough(self, enabled):
+        """Make the existing layered overlay ignore pointer hits during a hunt."""
+        if os.name!="nt":return True
+        from ctypes import wintypes
+        user=ctypes.WinDLL("user32",use_last_error=True)
+        user.GetParent.argtypes=[wintypes.HWND]
+        user.GetParent.restype=wintypes.HWND
+        user.GetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int]
+        user.SetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int,wintypes.LONG]
+        hwnd=user.GetParent(self.root.winfo_id())
+        style=user.GetWindowLongW(hwnd,-20)
+        if not style & 0x80000:return False
+        if enabled and style & 0x20:return True
+        if not enabled and not self.playful.window:return True
+        updated=style|0x20 if enabled else style & ~0x20
+        if not user.SetWindowLongW(hwnd,-20,updated):return False
+        self.playful.window=hwnd if enabled else None
+        return True
+
+    def play_tick(self,now,d,air,toy):
+        play=self.playful
+        if play.window and not (self.live.active and self.live.active.play=="hunt"):
+            px,py=self.pointer()
+            if not (self.x<=px<=self.x+W and self.y<=py<=self.y+H):
+                self.hunt_passthrough(False)
+        if play.stage:
+            play.update_hide(now,self)
+            return
+        if (not self.world or not d.get("live_rig") or self.body_active() or self.live.demo
+                or self.live.idle_demo or self.motion.clip!="idle" or self.motion.first):
+            return
+        eligible,lo,hi=self.body_context(d,air,toy,self.live,True)
+        if not eligible:return
+        pointer=self.pointer() if d["tracking"] else None
+        play.track(now,pointer)
+        choice=play.choose(now,d,self.motion,self.world,self.windows.rects,pointer)
+        if not choice:return
+        action,target=choice
+        self.motion.direction=1 if target.x>self.world.x else -1
+        if action=="burst":
+            self.motion.request("run",now,auto=True)
+            self.motion.sequence=["jump",self.motion.rng.choice(["stretch","groom","sit"])]
+        elif action=="hide":
+            play.hide(now,self.motion,target,self.interaction_id)
+        else:
+            if action=="hunt" and not self.hunt_passthrough(True):return
+            play.target=target
+            try:
+                self.live.start(now,d,self.x,lo,hi,self.motion.direction,self.interaction_id,
+                                expressions=True,play=action)
+            except Exception:
+                self.live.cancel(now)
+                self.problem="Play renderer unavailable."
+
     def live_tick(self,now,d,air,toy):
         player=self.live
         eligible,lo,hi=self.body_context(d,air,toy,player,d.get("live_rig",False))
@@ -1249,7 +1305,19 @@ class Pet:
                     if (px,py)!=(-1,-1):
                         pointer=(px,py,math.hypot(px-self.x-W/2,py-self.y-H+100))
                 except (tk.TclError,AttributeError,TypeError,ValueError):pass
-            player.consider(now,d,pointer)
+            scene=player.active
+            if scene.play=="hunt" and pointer:
+                vertical=(pointer[1]-(self.y+H-105))/105
+                scene.look+=.12*(max(-1,min(1,vertical))-scene.look)
+            if scene.play=="hunt" and scene.phase=="stalk" and not player.auto_reacted:
+                if (self.playful.distracted or not pointer or pointer[2]>365
+                        or (pointer[0]-self.x-W/2)*scene.direction<0):
+                    player.auto_reacted=player.request_redirect(now,"observe",automatic=True)
+            if scene.play in ("probe","investigate") and self.playful.target:
+                target=self.playful.target
+                if target.cover and target.cover not in self.windows.rects and not player.auto_reacted:
+                    player.auto_reacted=player.request_redirect(now,"observe",automatic=True)
+            player.consider(now,d,pointer if scene.play not in ("probe","investigate") else None)
             frame=player.step(now,lo,hi,self.interaction_id)
             if frame is None:
                 if not player.active:return None
@@ -1823,8 +1891,11 @@ class Pet:
             return
         air=self.physics_tick(now,d)
         toy=None if air else self.toy_tick(now,d)
+        self.play_tick(now,d,air,toy)
         # Live mode takes precedence; the cached mode remains a separate fallback.
-        lifelike_delay=self.live_tick(now,d,air,toy) if d.get("live_rig",False) or getattr(getattr(self,"live",None),"active",None) else None
+        lifelike_delay=None
+        if not self.playful.stage and (d.get("live_rig",False) or getattr(getattr(self,"live",None),"active",None)):
+            lifelike_delay=self.live_tick(now,d,air,toy)
         if lifelike_delay is None and not d.get("live_rig",False):
             lifelike_delay=self.lifelike_tick(now,d,air,toy) if d.get("lifelike_motion",False) or getattr(getattr(self,"lifelike",None),"active",None) else None
         if lifelike_delay is not None:
@@ -1858,12 +1929,26 @@ class Pet:
         stamp=("head643",head[0],self.motion.direction) if head else (clip,i,self.motion.direction)
         self.bound(stamp)
         self.position()
-        if stamp!=self.last_stamp:
+        if self.playful.stage:
+            left,right=self.playful.visible_span(self.x,W)
+            masked=("hidden",0,0) if left==right else ("peek",(stamp,left,right),self.motion.direction)
+            if masked!=self.last_stamp:
+                photo=tk.PhotoImage(master=self.root,width=W,height=SPRITE_HEIGHT)
+                if right>left:
+                    self.root.tk.call(str(photo),"copy",str(self.image(*stamp)),"-from",left,0,right,SPRITE_HEIGHT,
+                                      "-to",left,0)
+                self.canvas.itemconfigure(self.sprite,image=photo)
+                self.photo=photo
+                self.last_stamp=masked
+        elif stamp!=self.last_stamp:
             photo=self.image(*stamp)
             self.canvas.itemconfigure(self.sprite,image=photo)
             self.photo=photo
             self.last_stamp=stamp
-        if head:
+        if self.playful.stage:
+            self.canvas.itemconfigure(self.eye_sprite,state="hidden")
+            self.last_eye_stamp=None
+        elif head:
             self.render_head_gaze(head[0],head[1],head[2],self.motion.direction)
             delay=min(delay,head[3])
         else:

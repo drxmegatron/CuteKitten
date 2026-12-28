@@ -77,10 +77,19 @@ function transitionPose(from,to,u){
  return solvePose(m,feet,body);
 }
 function rng(seed){let x=seed>>>0;return ()=>{x=(x+0x6D2B79F5)>>>0;let t=x;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};}
-function buildSequence({seed=23,mood='curious'}={}){
+const PLAY = {
+ investigate:['stalk','observe'],
+ probe:['stalk','observe','paw_probe'],
+ hunt:['observe','stalk','pounce','observe']
+};
+function buildSequence({seed=23,mood='curious',play=null}={}){
  if(!['curious','playful','relaxed'].includes(mood))throw new RangeError('unknown mood');
  const random=rng(seed),variant={paw:random()<.5?8:0,reach:26+random()*10};
- const actions=mood==='relaxed'?
+ if(play==='probe')variant.paw=8;
+ if(play && !Object.hasOwn(PLAY,play))throw new RangeError('unknown play routine');
+ const actions=play?PLAY[play].map(name=>({
+  name,a:name==='pounce'?.94:0,b:name==='stalk'&&play==='hunt'?4.7:lengthOf(name)
+ })):mood==='relaxed'?
   [{name:'observe',a:0,b:2.4},{name:'long_stretch',a:0,b:5.8},{name:'paw_probe',a:0,b:3.6},{name:'observe',a:0,b:2.4}]:
   [{name:'observe',a:0,b:2.4},{name:'stalk',a:0,b:4.70},{name:'pounce',a:.94,b:2.46},
    ...(mood==='playful'?[{name:'paw_probe',a:0,b:3.6},{name:'long_stretch',a:0,b:5.8}]:[{name:'long_stretch',a:.12,b:5.8},{name:'paw_probe',a:0,b:3.6}]),
@@ -102,7 +111,7 @@ function buildSequence({seed=23,mood='curious'}={}){
   const clip={kind:'action',name:a.name,start:clock,endTime:clock+duration,duration,a:a.a,b:a.b,offset:xOffset,end};
   segments.push(clip);clock+=duration;x=end.body.x;previous=clip;
  }
- return {segments,variant,duration:clock,seed,mood};
+ return {segments,variant,duration:clock,seed,mood,play};
 }
 function sequencePose(sequence,t){
  if(!Number.isFinite(t)||!sequence.segments.length)throw new RangeError('invalid sequence time');
@@ -111,6 +120,22 @@ function sequencePose(sequence,t){
  const local=clamp(t-segment.start,0,segment.duration);
  const p=segment.kind==='transition'?transitionPose(segment.from,segment.to,local/segment.duration):
   offset(pose(segment.name,lerp(segment.a,segment.b,warp(local,segment.duration)/segment.duration),sequence.variant),segment.offset);
+ if(sequence.play && segment.kind==='action'){
+  const u=local/segment.duration;
+  if(segment.name==='observe' && sequence.play!=='hunt'){
+   // Two short nose dips while the paws remain at rest.
+   const lean=pulse(u,0,.25,.75,1),dip=lean*(.5+.5*Math.sin(6*Math.PI*u));
+   p.m.x+=10*lean;
+   p.m.y+=22*lean+5*dip;
+   p.m.r+=.22*lean+.045*dip;
+  }
+  if(sequence.play==='hunt' && segment.name==='stalk' && u>.80){
+   // Compress and release the loaded hind legs before the launch bridge.
+   const phase=(u-.80)/.20;
+   p.m.hip+=4*Math.sin(4*Math.PI*phase)*Math.sin(Math.PI*phase)**2;
+   return {...solvePose(p.m,p.feet,p.body),segment};
+  }
+ }
  return {...p,segment};
 }
 function drawSequence(ctx,sheet,sequence,t,x,y,size){

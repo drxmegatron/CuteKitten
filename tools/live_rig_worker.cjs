@@ -14,6 +14,8 @@ function validRequest(r){
   Number.isInteger(r.seed)&&r.seed>=0&&r.seed<=0xffffffff&&MOODS.has(r.mood)&&Number.isFinite(r.t)&&r.t>=0&&r.t<=120&&
   (r.limit===undefined||(Number.isFinite(r.limit)&&r.limit>=0&&r.limit<=MAX_TRAVEL))&&
   (r.redirect===undefined||TARGETS.has(r.redirect))&&
+  (r.play===undefined||(!r.ambient&&['investigate','probe','hunt'].includes(r.play)))&&
+  (r.look===undefined||(r.play==='hunt'&&Number.isFinite(r.look)&&Math.abs(r.look)<=1))&&
   (r.expressions===undefined||typeof r.expressions==='boolean')&&
   (r.ambient===undefined||typeof r.ambient==='boolean')&&
   (r.attention===undefined||(Number.isFinite(r.attention)&&r.attention>=0&&r.attention<=40))&&
@@ -26,11 +28,17 @@ async function createRenderer(){
  let current=null;
  return function render(r){
   if(!validRequest(r))throw new RangeError('invalid pose request');
-  if(!current||current.seed!==r.seed||current.mood!==r.mood||current.ambient!==!!r.ambient)
-   current=new MotionDirector(r.seed,r.mood,r.limit??MAX_TRAVEL,!!r.ambient);
+  if(!current||current.seed!==r.seed||current.mood!==r.mood||current.ambient!==!!r.ambient||current.sequence.play!==(r.play??null))
+   current=new MotionDirector(r.seed,r.mood,r.limit??MAX_TRAVEL,!!r.ambient,r.play);
   if(r.limit!==undefined&&r.limit!==current.limit)throw new RangeError('changed reserved travel');
   const decision=r.redirect===undefined?null:current.redirect(r.redirect,r.t,r.id);
   const t=Math.min(r.t,current.duration),base=current.sample(t),p=r.expressions?applyExpression(base,r.seed,r.mood,t,r.attention??null):base;
+  if(r.look && p.segment.kind==='action' && ['observe','stalk'].includes(p.segment.name)){
+   const edge=Math.min(1,(t-p.segment.start)/.35,(p.segment.endTime-t)/.35);
+   const tilt=r.look*edge*edge*(3-2*edge);
+   p.m.r+=.12*tilt;
+   p.m.y+=5*tilt;
+  }
   if(Object.values(p.chains).some(c=>c.reachError>1e-6))throw new RangeError('unreachable paw');
   let png=idle;
   if(t>0&&t<current.duration){

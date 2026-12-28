@@ -14,11 +14,12 @@ from desktop_icons import perches
 from desktop_world import FOOT, HALF, WindowRect, surfaces_from_rects
 from icon_explore import IconTrip
 from connected import ConnectedTrip
+from playful import Play, SCENARIOS
 from motion import CLIPS, Motion
 from pet import JUMP_CONTACT, Pet
 
 
-TITLE = "Cute Kitten | Developer Testing Mode (Stage 18)"
+TITLE = "Cute Kitten | Developer Testing Mode (Stage 19)"
 CONNECTED = ("Connected Adventure", "Moving obstacle", "Interrupted climb", "Lost landing")
 TOWER = WindowRect(3, 410, 350, 790, 648)
 WALL = WindowRect(4, 410, 338, 790, 648)
@@ -156,10 +157,12 @@ class DeveloperPreview(Pet):
         self.root.title(TITLE)
         content = ttk.Frame(self.root, padding=12)
         content.pack()
-        self.worker_label = ttk.Label(content, text="Node idle")
-        self.worker_label.pack(anchor="e")
-        ttk.Label(content, text="Developer Testing Mode",
-                  font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        header = ttk.Frame(content)
+        header.pack(fill="x")
+        self.worker_label = ttk.Label(header, text="Node idle")
+        self.worker_label.pack(side="right")
+        ttk.Label(header, text="Developer Testing Mode",
+                  font=("Segoe UI", 16, "bold")).pack(side="left")
 
         metrics = ttk.Frame(content)
         metrics.pack(fill="x", pady=(8, 10))
@@ -212,6 +215,11 @@ class DeveloperPreview(Pet):
         for name in CONNECTED:
             ttk.Button(scenarios, text=name, command=lambda name=name: self.start_test(name)
                        ).pack(side="left", expand=True, fill="x", padx=2)
+        play = ttk.Frame(content)
+        play.pack(fill="x", pady=3)
+        for key, label in SCENARIOS.items():
+            ttk.Button(play, text=label, command=lambda key=key: self.start_test(key)
+                       ).pack(side="left", expand=True, fill="x", padx=2)
         self.scenario_label = ttk.Label(content, wraplength=width)
         self.scenario_label.pack(fill="x")
         self.message_label = ttk.Label(content, wraplength=width)
@@ -231,11 +239,18 @@ class DeveloperPreview(Pet):
         # The preview accepts input through its test buttons.
         pass
 
+    def hunt_passthrough(self, enabled):
+        # This is a normal window. Keep the scenario controls interactive.
+        return True
+
     def pointer(self):
         x, y = super().pointer()
         if (x, y) == (-1, -1):
             return x, y
-        return x - self.canvas.winfo_rootx(), y - self.canvas.winfo_rooty()
+        x, y = x - self.canvas.winfo_rootx(), y - self.canvas.winfo_rooty()
+        if self.scenario == "hunt" and not (0 <= x <= WORK[2] and 0 <= y <= WORK[3]):
+            return 455, 597
+        return x, y
 
     def position(self):
         x, y = round(self.x), round(self.y)
@@ -271,6 +286,7 @@ class DeveloperPreview(Pet):
         self.rig_requested = False
         self.problem = self.bubble = ""
         self.scenario = test
+        self.playful = Play(now)
         self.summit = None
         self.changed = False
         connected = test in CONNECTED
@@ -311,6 +327,25 @@ class DeveloperPreview(Pet):
             self.icon_due = now
         self.x, self.y = w.x - HALF, w.y - FOOT
 
+        if test in SCENARIOS:
+            self.playful.request = None if test=="auto" else test
+            # Render the starting stance before reserving the asynchronous rig.
+            self.playful.due = now + .45
+            self.state.data.update(live_rig=True, affection=78)
+            self.windows.rects = (TOWER,) if test in ("hide","auto") else ()
+            self.icons.raw = ((332,584,428,636),) if test in ("investigate","probe") else ()
+            self.canvas.itemconfigure("ledge", state="hidden")
+            self.draw_fixture()
+            w.x = 280 if self.windows.rects else 240
+            w.snap_ground()
+            self.x = w.x-HALF
+            self.scenario_label.configure(text=SCENARIOS[test] if test!="hunt" else
+                "Move the pointer near the kitten. The dot is the target when the pointer leaves the scene.")
+            if test=="hunt":
+                self.canvas.create_oval(449,591,461,603,fill="#bf5c36",outline="",tags="fixture")
+            self.prompt()
+            return
+        self.live.due, self.live.idle_due = now+25, now+10
         scenario = test if connected else {
             "reset": "Choose a test. Each button starts a fresh scene.",
             "walk": "Walk across the floor using the original walk cycle.",
@@ -344,6 +379,11 @@ class DeveloperPreview(Pet):
         elif test == "rig":
             self.live.demo = self.rig_requested = self.state.data["live_rig"] = True
         self.prompt()
+
+    def desktop_platforms(self, now, force=False):
+        if self.scenario in ("investigate","probe"):
+            return self.icons.scan(now,self.work(),(),True)
+        return super().desktop_platforms(now,force)
 
     def draw_fixture(self):
         self.canvas.delete("fixture")
@@ -401,7 +441,9 @@ class DeveloperPreview(Pet):
             action = {"ledge": "Window climb", "ledgejump": "Window return"}.get(climb.style, "Climb")
             return f"{action} · {climb.stage} · {climb.rise:.0f} px"
         if self.live.active:
-            return f"Live rig · {self.live.active.mood}"
+            return f"Live rig · {self.live.active.phase}"
+        if self.playful.stage:
+            return self.playful.stage.title()
         clip, frame, _ = self.last_stamp or ("idle", 0, 1)
         if self.landing_at is not None:
             return f"Landing · frame {frame}"
@@ -418,11 +460,19 @@ class DeveloperPreview(Pet):
 
     def step(self):
         now = time.monotonic()
+        if self.scenario in SCENARIOS:
+            self.live.due = self.live.idle_due = math.inf
+            if self.playful.last:
+                if self.scenario=="auto":
+                    self.playful.due = min(self.playful.due, now+15)
+                else:
+                    self.playful.due = math.inf
         self.change_scene()
         if self.scenario in CONNECTED and self.world.support and self.world.support == self.summit:
             self.motion.decide = now + 2
         ascending = self.climb.active and self.climb.active.style == "ledge"
-        if not self.state.data["desktop_explore"] and self.motion.clip == "idle":
+        if (not self.state.data["desktop_explore"] and self.motion.clip == "idle"
+                and not self.motion.sequence and self.scenario!="auto"):
             # The regular scheduler remains active for the exploration test.
             self.motion.decide = now + 7
         super().step()

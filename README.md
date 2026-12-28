@@ -94,6 +94,26 @@ window out of reach, **Interrupted climb** removes the wall during ascent,
 and **Lost landing** removes a perch during a jump. The Node readout samples
 the active rendering worker separately, using the same units as the preview.
 
+## Stage 19 environment-aware play
+
+Enable desktop awareness and live skeletal motion for the silver coat.
+During free time on the floor, the kitten can investigate a nearby edge,
+sniff, reach out, hide, or play. Icon investigation uses the existing opt-in
+icon stepping stones. Cursor hunts require tracking and recent movement.
+The Windows overlay lets pointer input pass through during a hunt and
+restores normal interaction once the cursor clears the pet. Turning off
+live motion stops new play routines.
+
+The planner keeps six recent locations in memory for up to 145 seconds.
+For hide-and-seek it uses an unobstructed side of a sufficiently tall
+floor-level window and masks the covered part of the walking sprite.
+Moving or removing that window ends the mask.
+
+Use the bottom row of the developer preview to try each behavior.
+**Cursor hunt** uses a stationary practice target when the pointer is
+outside the scene. **Autonomous play** shortens the wait between decisions
+and retains the normal personality and activity checks.
+
 ## Credits
 
 See ASSET_CREDITS.txt, HEAD_ASSET_CREDITS_v6.4.3.txt and

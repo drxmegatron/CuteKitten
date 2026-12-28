@@ -110,6 +110,9 @@ class Scene:
     duration: float | None = None
     last_t: float = -1
     offset: float = 0
+    play: str | None = None
+    phase: str = "waiting"
+    look: float = 0
 
 @dataclass(frozen=True)
 class LiveFrame:
@@ -171,6 +174,8 @@ class LivePlayer:
         self.serial+=1
         r=dict(op="render",id=self.serial,seed=s.seed,mood=s.mood,t=t,limit=s.limit,ambient=s.ambient,expressions=s.expressions)
         if s.attention is not None:r["attention"]=s.attention
+        if s.play:r["play"]=s.play
+        if s.play=="hunt":r["look"]=s.look
         if self.redirect_target is not None and t>0 and s.revision<MAX_REVISIONS and s.attempts<4:
             r["redirect"]=self.redirect_target
             r["user"]=not self.redirect_automatic
@@ -180,8 +185,8 @@ class LivePlayer:
         self.pending=(r,now)
         self.worker.submit(r)
 
-    def start(self,now,d,x,lo,hi,direction,token,expressions=False):
-        if self.active or not self.ready(now):return False
+    def start(self,now,d,x,lo,hi,direction,token,expressions=False,play=None):
+        if self.active or not (play or self.ready(now)):return False
         if d["energy"]<30 or d["fullness"]<30:
             self.cancel(now);return False
         options=("relaxed",) if d["energy"]<55 else MOODS
@@ -199,7 +204,13 @@ class LivePlayer:
             choices=[c for c in candidates if c[0]!=self.last_mood] or candidates
         weights={"curious":4,"playful":5 if d["affection"]>=60 else 2,"relaxed":3}
         mood,sign,distance=self.rng.choices(choices,weights=[weights[c[0]] for c in choices])[0]
+        if play:
+            mood="playful" if play=="hunt" else "curious"
+            distance=148 if play=="hunt" else 65
+            sign=direction
+            if not lo<=x+sign*distance<=hi:return False
         self.active=Scene(mood,self.rng.getrandbits(32),sign,x,token,distance,now,limit=distance,expressions=expressions)
+        self.active.play=play
         self.redirect_target=None;self.last_decision=None;self.last_pointer=None
         self.last_redirect_at=-math.inf;self.auto_reacted=False
         self.last_x=x;self.last_mood=mood;self.demo=False;self.idle_demo=False
@@ -330,6 +341,7 @@ class LivePlayer:
             self.buffer=self._validate(result,request)
             self.pending=None
         t,duration,distance,x,phase,png,revision,decision=self.buffer
+        s.phase=phase
         if s.started is not None and t>now-s.started+1e-6:return None
         self.buffer=None
         if s.started is None:s.started=now
