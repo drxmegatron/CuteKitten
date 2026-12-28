@@ -62,6 +62,9 @@ positioning still require laptop testing.
 
 ## Developer Testing Mode
 
+See [Stage 22 release notes](STAGE_22.md) for installation, the rendering
+profile, a standalone two-to-four-hour stability test and rollback.
+
 Run the preview from the project directory:
 
 ```bat

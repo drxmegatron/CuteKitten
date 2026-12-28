@@ -3,10 +3,10 @@ No window input or artificial desktop platforms. Window transfer is explicit opt
 """
 from dataclasses import dataclass
 from pathlib import Path
-import base64,math,struct
+import math
 from desktop_world import HALF,FOOT,surfaces_from_rects
 from exploration import overlaps
-from live_rig import RigWorker
+from live_rig import RigWorker, Tile, decode_frame
 WORKER=Path(__file__).parent/"tools"/"edge_climb_worker.cjs"
 FRAME=1/30
 POLL=.012
@@ -150,13 +150,13 @@ class Frame:
     t:float
     rise:float
     phase:str
-    png:bytes
+    png: bytes | Tile
     done:bool
     dx:float=0
 
 class EdgeClimber:
     def __init__(self,now,worker_factory=None):
-        self.factory=worker_factory or (lambda:RigWorker(["node",str(WORKER)]))
+        self.factory=worker_factory or (lambda:RigWorker(["node",str(WORKER)],binary=True))
         self.active=None;self.worker=None;self.pending=None;self.buffer=None;self.serial=0
         self.due=now+90
         self.window_due=now+35
@@ -274,10 +274,7 @@ class EdgeClimber:
             if planted!=(0 if t<HOP_GRIP else 1):raise ValueError("Invalid hop contact")
         elif not 2<=planted<=4 or phase in ("ascend","pause","descend","topwalk") and planted<3:
             raise ValueError("Lost wall grip")
-        encoded=r["png"]
-        if not isinstance(encoded,str) or not 32<=len(encoded)<=400000:raise ValueError("Invalid image size")
-        png=base64.b64decode(encoded,validate=True)
-        if png[:16]!=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or len(png)<24 or struct.unpack(">II",png[16:24])!=(W,H):raise ValueError("Invalid image dimensions")
+        png=decode_frame(r)
         return Frame(req["id"],t,rise,phase,png,abs(t-D)<1e-7,dx)
 
     def step(self,now):

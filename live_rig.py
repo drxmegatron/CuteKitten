@@ -20,9 +20,66 @@ POLL = .012
 REDIRECT_TARGETS = frozenset(("observe","long_stretch","paw_probe","stalk","pounce"))
 MAX_REVISIONS = 2
 
+@dataclass(frozen=True)
+class Tile:
+    data: bytes
+    x: int
+    y: int
+    width: int
+
+
+def decode_frame(result):
+    encoded=result["png"]
+    if not isinstance(encoded,(str,bytes)) or not 32<=len(encoded)<=400000:
+        raise ValueError("Invalid image size")
+    png=encoded if isinstance(encoded,bytes) else base64.b64decode(encoded,validate=True)
+    if png[:16]!=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or len(png)<24:
+        raise ValueError("Invalid PNG")
+    w,h=struct.unpack(">II",png[16:24])
+    if "offset" not in result:
+        if (w,h)!=(W,H):
+            raise ValueError("Invalid image dimensions")
+        return png
+    x,y=result["offset"]
+    if type(x)!=int or type(y)!=int or not (0<=x<x+w<=W and 0<=y<y+h<=H):
+        raise ValueError("Invalid tile bounds")
+    return Tile(png,x,y,w)
+
+
+def read_reply(stream,binary):
+    limit=4096 if binary else 500000
+    line=stream.readline(limit+1)
+    if len(line)>limit or not line.endswith(b"\n"):
+        raise ValueError("Invalid renderer response")
+    result=json.loads(line)
+    if binary and "error" not in result:
+        size=result.pop("bytes",None)
+        if type(size) is not int or not 32<=size<=300000:
+            raise ValueError("Invalid renderer packet length")
+        result["png"]=stream.read(size)
+        if len(result["png"])!=size:
+            raise ValueError("Truncated renderer packet")
+    return result
+
+
+def next_delay(player,now):
+    """Wake at the next requested pose instead of polling every 12 ms."""
+    scene=player.active
+    if not scene or scene.started is None:
+        return POLL
+    if player.pending:
+        target=player.pending[0]["t"]
+    elif player.buffer is not None:
+        target=player.buffer.t if hasattr(player.buffer,"t") else player.buffer[0]
+    else:
+        return POLL
+    return max(.005,min(.042,scene.started+target-now))
+
+
 class RigWorker:
     """All potentially blocking pipe I/O and process startup run off the UI thread."""
-    def __init__(self, command=None):
+    def __init__(self, command=None, *, binary=False):
+        self.binary=binary
         self.command = command or ["node", str(WORKER)]
         self.requests = queue.Queue(1)
         self.results = queue.Queue(1)
@@ -61,12 +118,11 @@ class RigWorker:
             while not self.stop.is_set():
                 try:request=self.requests.get(timeout=.1)
                 except queue.Empty:continue
+                if self.binary:
+                    request=dict(request,binary=True)
                 proc.stdin.write((json.dumps(request,separators=(",",":"))+"\n").encode())
                 proc.stdin.flush()
-                response=proc.stdout.readline(500_001)
-                if not response or len(response)>500_000 or not response.endswith(b"\n"):
-                    raise ValueError("Invalid renderer response")
-                result=json.loads(response)
+                result=read_reply(proc.stdout,self.binary)
                 if not self.stop.is_set():
                     self.results.put_nowait(result)
         except Exception as exc:
@@ -123,7 +179,7 @@ class LiveFrame:
     direction: int
     phase: str
     t: float
-    png: bytes
+    png: bytes | Tile
     done: bool
     revision: int = 0
     decision: dict | None = None
@@ -131,8 +187,8 @@ class LiveFrame:
 
 class LivePlayer:
     """One in-flight request. Pair each returned PNG with its exact solved root."""
-    def __init__(self,now,worker_factory=RigWorker,rng=None):
-        self.factory=worker_factory
+    def __init__(self,now,worker_factory=None,rng=None):
+        self.factory=worker_factory or (lambda:RigWorker(binary=True))
         self.rng=rng or random.Random()
         self.active=None
         self.worker=None
@@ -318,11 +374,7 @@ class LivePlayer:
         phase=result["phase"]
         if not all(p in PHASES for p in phase.split(" → ")):
             raise ValueError("Invalid phase")
-        encoded=result["png"]
-        if not 32<=len(encoded)<=400_000:raise ValueError("Invalid image size")
-        png=base64.b64decode(encoded,validate=True)
-        if png[:16]!=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or len(png)<24 or struct.unpack(">II",png[16:24])!=(W,H):
-            raise ValueError("Invalid image dimensions")
+        png=decode_frame(result)
         return t,duration,distance,x,phase,png,revision,decision
 
     def step(self,now,lo,hi,token):

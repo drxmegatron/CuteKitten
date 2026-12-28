@@ -1,6 +1,7 @@
 /** Runtime screen-edge climb excursion. Uses original renderer and artwork.
  * The PNG and its vertical root displacement are generated as one result. */
 'use strict';
+const {encoder,send}=require('./frame_pipe.cjs');
 const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=Path2D;
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const {draw}=require('./full.js');
@@ -40,30 +41,34 @@ function valid(r){
  return r.cycles<=8&&(r.style===undefined||r.style==='step'||r.style==='hop');
 }
 async function createRenderer(){
+ const encode=encoder(W,H);
  const sheet=await loadImage(path.join(__dirname,'kitten.png')),idle=fs.readFileSync(path.join(__dirname,'../art/idle/0.png'));
  const c=createCanvas(W*2,H*2),g=c.getContext('2d'),out=createCanvas(W,H),o=out.getContext('2d');
  return r=>{
   if(!valid(r))throw new RangeError('invalid climb request');
-  const ledge=r.style==="ledge",jump=r.style==="ledgejump",D=jump?jumpDuration(r.height):ledge?ledgeDuration(r.cycles):duration(r.cycles),p=jump?jumpSample(r.t,r.height):ledge?ledgeSample(r.t,r.cycles,r.height):sample(r.t,r.cycles,r.style);let png=idle;
+  const ledge=r.style==="ledge",jump=r.style==="ledgejump",D=jump?jumpDuration(r.height):ledge?ledgeDuration(r.cycles):duration(r.cycles),p=jump?jumpSample(r.t,r.height):ledge?ledgeSample(r.t,r.cycles,r.height):sample(r.t,r.cycles,r.style);let png=idle,offset;
   if(p.t>0&&p.t<D){
    g.clearRect(0,0,c.width,c.height);o.clearRect(0,0,W,H);
    g.save();g.translate(p.x*2,p.y*2);g.rotate(p.angle);draw(g,sheet,p.m,0,0,S*2);g.restore();
    o.drawImage(c,0,0,W*2,H*2,0,0,W,H);
-   const image=o.getImageData(0,0,W,H),d=image.data;let visible=0;
+   const image=o.getImageData(0,0,W,H),d=image.data;let visible=0,left=W,top=H,right=0,bottom=0;
    for(let i=3;i<d.length;i+=4){
     if(d[i]>=120){d[i]=255;visible++;const x=(i>>2)%W,y=Math.floor((i>>2)/W);
+     left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
      if(x===0||x===W-1||y===0||y===H-1)throw new RangeError('climb pose clipped at '+p.phase+' '+p.t.toFixed(3)+' '+x+','+y);
     }else d[i]=d[i-1]=d[i-2]=d[i-3]=0;
    }
    if(visible<1000)throw new RangeError('empty climb frame');
-   o.putImageData(image,0,0);png=out.toBuffer('image/png');
+   if(r.binary===true){offset=[left,top];png=encode(d,left,top,right-left+1,bottom-top+1);}
+   else {o.putImageData(image,0,0);png=out.toBuffer('image/png');}
   }
-  return {id:r.id,cycles:r.cycles,style:r.style||"step",t:p.t,duration:D,rise:p.rise,...((ledge||jump)?{dx:p.dx,height:r.height}:{}),phase:p.phase,planted:p.planted,png:png.toString('base64')};
+  return {id:r.id,cycles:r.cycles,style:r.style||"step",t:p.t,duration:D,rise:p.rise,...((ledge||jump)?{dx:p.dx,height:r.height}:{}),phase:p.phase,planted:p.planted,...(offset?{offset}:{}),png:r.binary===true?png:png.toString('base64')};
  };
 }
 async function main(){
  const render=await createRenderer(),rl=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
- for await(const line of rl){let r;try{if(line.length>1024)throw new RangeError('request too large');r=JSON.parse(line);const result=render(r);if(!process.stdout.write(JSON.stringify(result)+'\n'))await new Promise(resolve=>process.stdout.once('drain',resolve));}catch(e){process.stdout.write(JSON.stringify({id:r?.id??null,error:String(e.message).slice(0,160)})+'\n');}}
+ for await(const line of rl){let r;try{if(line.length>1024)throw new RangeError('request too large');r=JSON.parse(line);await send(render(r));
+  }catch(e){process.stdout.write(JSON.stringify({id:r?.id??null,error:String(e.message).slice(0,160)})+'\n');}}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});
 module.exports={createRenderer,sample,duration,valid,MOUNT,PAUSE,ledgeSample,ledgeDuration};

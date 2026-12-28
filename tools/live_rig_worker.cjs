@@ -2,6 +2,7 @@
  * No frame cache. A single worker accepts one request at a time over stdio.
  */
 'use strict';
+const {encoder,send}=require('./frame_pipe.cjs');
 const {createCanvas,loadImage,Path2D}=require('@napi-rs/canvas');global.Path2D=Path2D;
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const {MotionDirector,TARGETS,MAX_TRAVEL}=require('./motion_director.cjs');
@@ -22,6 +23,7 @@ function validRequest(r){
   (!r.ambient||(r.limit===0&&r.expressions===true));
 }
 async function createRenderer(){
+ const encode=encoder(W,H);
  const sheet=await loadImage(path.join(__dirname,'kitten.png'));
  const idle=fs.readFileSync(path.join(__dirname,'../art/idle/0.png'));
  const c=createCanvas(W*2,H*2+240),g=c.getContext('2d'),out=createCanvas(W,H),o=out.getContext('2d');
@@ -40,24 +42,26 @@ async function createRenderer(){
    p.m.y+=5*tilt;
   }
   if(Object.values(p.chains).some(c=>c.reachError>1e-6))throw new RangeError('unreachable paw');
-  let png=idle;
+  let png=idle,offset;
   if(t>0&&t<current.duration){
    g.clearRect(0,0,c.width,c.height);o.clearRect(0,0,W,H);
    draw(g,sheet,p.m,W,H*2-10+p.body.y*2*S,2*S);
    o.drawImage(c,0,0,W*2,H*2,0,0,W,H);
-   const a=o.getImageData(0,0,W,H),d=a.data;let visible=0;
+   const a=o.getImageData(0,0,W,H),d=a.data;let visible=0,left=W,top=H,right=0,bottom=0;
    for(let j=3;j<d.length;j+=4){
     if(d[j]>=120){
      d[j]=255;visible++;const x=(j>>2)%W,y=Math.floor((j>>2)/W);
+     left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
      if(x===0||x===W-1||y===0||y===H-1)throw new RangeError('pose clipped');
     }else d[j]=d[j-1]=d[j-2]=d[j-3]=0;
    }
    if(visible<1000)throw new RangeError('empty pose');
-   o.putImageData(a,0,0);png=out.toBuffer('image/png');
+   if(r.binary===true){offset=[left,top];png=encode(d,left,top,right-left+1,bottom-top+1);}
+   else {o.putImageData(a,0,0);png=out.toBuffer('image/png');}
   }
   return {id:r.id,seed:r.seed,mood:r.mood,t,duration:current.duration,distance:current.distance,revision:current.revision,decision,ambient:current.ambient,expressions:!!r.expressions,
    x:p.body.x*S,phase:p.segment.name,planted:Object.values(p.feet).every(f=>f.contact),
-   png:png.toString('base64')};
+   ...(offset?{offset}:{}),png:r.binary===true?png:png.toString('base64')};
  };
 }
 async function main(){
@@ -66,8 +70,7 @@ async function main(){
   let r;
   try{
    if(line.length>2048)throw new RangeError('request too large');
-   r=JSON.parse(line);const reply=render(r);if(!process.stdout.write(JSON.stringify(reply)+'\n'))
-    await new Promise(resolve=>process.stdout.once('drain',resolve));
+   r=JSON.parse(line);await send(render(r));
   }catch(e){process.stdout.write(JSON.stringify({id:r?.id??null,error:String(e.message).slice(0,160)})+'\n');}
  }
 }

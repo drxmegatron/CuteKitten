@@ -1,0 +1,29 @@
+name: Developer testing regressions
+on:
+  push:
+    branches: [developer-testing]
+  pull_request:
+    branches: [developer-testing]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python prepare_assets.py
+      - run: npm install --prefix tools --no-save --no-package-lock @napi-rs/canvas@0.1.100
+      - run: |
+          $tests = (Get-ChildItem tools/test_*.cjs).FullName
+          node --test @tests
+      - run: python -m unittest discover -v
+        env:
+          LIVE_RIG_REQUIRED: '1'

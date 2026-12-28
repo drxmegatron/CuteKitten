@@ -20,7 +20,7 @@ from motion import CLIPS, Motion
 from pet import JUMP_CONTACT, Pet
 
 
-TITLE = "Cute Kitten | Developer Testing Mode (Stage 21)"
+TITLE = "Cute Kitten | Developer Testing Mode (Stage 22)"
 CONNECTED = ("Connected Adventure", "Moving obstacle", "Interrupted climb", "Lost landing")
 TOWER = WindowRect(3, 410, 350, 790, 648)
 WALL = WindowRect(4, 410, 338, 790, 648)
@@ -65,6 +65,7 @@ class PreviewGeometry:
 class PreviewIcons:
     """Validate fixed icon rectangles through the production perch filter."""
 
+    supported = True
     raw = TEST_ICONS
 
     def scan(self, now, work, rects, enabled):
@@ -151,6 +152,8 @@ class DeveloperPreview(Pet):
         self.previous_animation = None
         self.rig_requested = False
         self.scenario = None
+        self.changed = False
+        self.summit = None
         super().__init__(root, state=PreviewState())
         self.start_test("reset")
 

@@ -1,6 +1,7 @@
 """Compact Tk controls shared by the desktop pet and its isolated preview."""
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import time
 import math
@@ -187,6 +188,11 @@ class Controls:
         self.refresh()
 
     def run(self,cmd):
+        if cmd in ("live on","live demo","live idle","climb on","climb demo"):
+            tools=Path(__file__).parent/"tools"
+            if not shutil.which("node") or not (tools/"kitten.png").is_file():
+                self.tell("Live motion needs Node.js 22+ and Setup_Live_Rig.cmd.")
+                return
         self.tell(self.pet.command(cmd))
 
     def switch(self,label,key,cmd=None):
@@ -218,9 +224,13 @@ class Controls:
             self.run("wake" if name=="Sleep" and self.pet.motion.sleeping else name.lower())
 
     def developer(self):
+        preview=Path(__file__).with_name("developer_preview.py")
+        if not preview.is_file():
+            self.tell("Developer preview missing. Check the installation.")
+            return
         try:
             if not getattr(self,"process",None) or self.process.poll() is not None:
-                self.process = subprocess.Popen([sys.executable,str(Path(__file__).with_name("developer_preview.py"))],
+                self.process = subprocess.Popen([sys.executable,str(preview)],
                     creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
             self.tell("Developer Testing Mode is open.")
         except OSError:

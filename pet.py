@@ -1,8 +1,7 @@
 """Cute Kitten desktop overlay. Python 3.11+; only standard library."""
 import ctypes
-import base64
 from lifelike import LifelikePlayer
-from live_rig import LivePlayer, POLL as LIVE_POLL
+from live_rig import LivePlayer, Tile, next_delay
 import shutil
 import traceback
 import sys
@@ -24,7 +23,7 @@ from connected import ConnectedTrip
 from playful import Play, interests
 from exploration import ExplorationMap
 from intelligent_explore import Journey, remember, choose_window_climb
-from edge_climb import EdgeClimber, edge_clear, POLL as CLIMB_POLL
+from edge_climb import EdgeClimber, edge_clear
 from play_world import ToyGame, release_velocity
 from coats import CoatPack, STYLES, LABELS, ROOT as COAT_ROOT
 from screen_bounds import geometry, clamp_top
@@ -1283,7 +1282,7 @@ class Pet:
                 if not player.active:return None
                 # Renderer is working; never block Tk or move without a paired image.
                 self.motion.account(now,d);self.motion.last=now
-                return LIVE_POLL
+                return next_delay(player,now)
             stamp=("live_"+str(frame.seed),frame.serial,frame.direction)
             self.display_body_frame(stamp,frame.png,frame.direction)
             if frame.decision and frame.decision.get("user"):
@@ -1302,7 +1301,7 @@ class Pet:
                     source = scene.play or ("play" if frame.mood=="playful" else "investigate")
                     self.motion.daily.finish(self.motion,now,d,(self.x-lo,hi-self.x),source,CADENCE)
             self.bound(stamp);self.position()
-            return LIVE_POLL
+            return next_delay(player,now)
         except Exception:
             player.cancel(now)
             d["live_rig"]=False
@@ -1312,12 +1311,27 @@ class Pet:
             return None
 
     def display_body_frame(self,stamp,raw,direction):
-        photo=tk.PhotoImage(master=self.root,data=base64.b64encode(raw),format="png")
-        if direction<0:
+        if isinstance(raw,Tile):
+            if not hasattr(self,"body_buffer"):
+                self.body_buffer=tk.PhotoImage(master=self.root,width=W,height=SPRITE_HEIGHT)
+                self.mirror_buffer=tk.PhotoImage(master=self.root,width=W,height=SPRITE_HEIGHT)
+            photo=self.body_buffer
+            photo.blank()
+            self.root.tk.call(str(photo),"put",raw.data,"-format","png","-to",raw.x,raw.y)
+            if direction<0:
+                # Tk on Windows can retain the previous opaque region when
+                # replacing it with transparent pixels. Clear both masks.
+                self.mirror_buffer.blank()
+                self.root.tk.call(str(self.mirror_buffer),"copy",str(photo),"-subsample",-1,1)
+                photo=self.mirror_buffer
+        else:
+            photo=tk.PhotoImage(master=self.root,data=raw,format="png")
+        if direction<0 and not isinstance(raw,Tile):
             mirror=tk.PhotoImage(master=self.root)
             self.root.tk.call(str(mirror),"copy",str(photo),"-subsample",-1,1)
             photo=mirror
-        self.canvas.itemconfigure(self.sprite,image=photo)
+        if photo is not getattr(self,"photo",None):
+            self.canvas.itemconfigure(self.sprite,image=photo)
         self.photo=photo;self.last_stamp=stamp
 
     def lifelike_tick(self,now,d,air,toy):
@@ -1369,7 +1383,8 @@ class Pet:
         self.root.tk.call(str(out),"copy",str(im),"-subsample",-1,1)
         return out
 
-    @lru_cache(maxsize=36)
+    # A settled gaze can reuse every patch on the second idle loop.
+    @lru_cache(maxsize=CLIPS["idle"]["n"])
     def eye_image(self,name,index,gx,gy,direction):
         path=HEAD_ART/"gaze"/str(index)/f"{gx}_{gy}.png" if name=="head643" else ART/"gaze"/name/str(index)/f"{gx}_{gy}.png"
         im=self.coat_photo(path)
@@ -1582,7 +1597,7 @@ class Pet:
                 w.support=None
             self.motion.account(now,d);self.motion.last=now
             frame=c.step(now)
-            if frame is None:return CLIMB_POLL
+            if frame is None:return next_delay(c,now)
             stamp=("edge_climb",frame.serial,s.side)
             self.display_body_frame(stamp,frame.png,s.side)
             # Only advance world/window position after the exact paired PNG.
@@ -1599,10 +1614,10 @@ class Pet:
                     w.next_explore=now+self.motion.rng.uniform(35,55)
                 self.motion.enter("idle",now);self.motion.decide=now+6
                 self.save()
-            return CLIMB_POLL
+            return next_delay(c,now)
         except Exception:
             self.cancel_climb(now);d["edge_climb"]=False
-            self.problem="Climb renderer unavailable; normal movement restored."
+            self.problem="Climb renderer unavailable. Run Setup_Live_Rig.cmd."
             self.last_stamp=None;self.save()
             return None
 
@@ -1727,9 +1742,9 @@ class Pet:
         # monitoring on raised supports and refresh before the first wake step.
         resting = (self.motion.clip=="sleep" and not w.flight and w.support==w.ground
                    and not self.route and now-self.motion.start>8)
-        if not resting or now>=getattr(self,"rest_scan",0):
+        if not resting or self.work()!=w.work or now>=getattr(self,"rest_scan",0):
             w.sync(self.work(),self.desktop_platforms(now,force=bool(w.support and w.support.id>0 and now-self.windows.last>=.16)),now)
-            self.rest_scan=now+4
+            self.rest_scan=now+(15 if resting else 4)
         if isinstance(w.support,IconPerch) and not isinstance(self.route,IconTrip) and not self.climb_active():
             # Never let normal roam/idle animations balance on a tiny perch.
             w.drop(now,w.x,w.y)
